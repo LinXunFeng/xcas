@@ -1,0 +1,86 @@
+"""Run from the repository root after swift build."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+binary = Path(os.environ.get("XCAS_BIN", ".build/debug/xcas")).resolve()
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp).resolve()
+    app = root / "demo app"
+    app.mkdir()
+    store = root / "store"
+    env = dict(os.environ, XCAS_HOME=str(store), PATH=f"{root}:{os.environ['PATH']}")
+    missing = dict(env, DEVELOPER_DIR=str(root / "missing"))
+
+    def run(*args, code=0, variables=env):
+        result = subprocess.run([binary, *args], env=variables, cwd=app, capture_output=True,
+                                text=True, timeout=20)
+        assert result.returncode == code, (args, result)
+        if args[0] == "doctor" and code != 0:
+            assert not result.stderr
+        return result.stdout
+
+    def report(command, *args, error=False, **kwargs):
+        obj = json.loads(run(command, "--json", *args, **kwargs))
+        assert obj["schemaVersion"] == 1 and obj["command"] == command
+        if error:
+            assert obj["error"] and "data" not in obj
+        else:
+            return obj["data"]
+
+    policy = root / ".xcas.json"
+    policy.write_text('{"root":".","ci":true,"diagnostics":true}')
+    assert Path(report("config", variables=missing)["root"]).samefile(root)
+    assert report("stats", variables=missing)["builds"] == 0
+    report("stats", "--limit", "-1", error=True, code=1)
+    report("doctor", variables=missing, error=True, code=1)
+    assert not store.exists()
+    doctor = report("doctor")
+    assert doctor["writable"] and doctor["project"]["ci"]
+    cache = Path(doctor["cachePath"])
+    (cache / "item").write_text("cached")
+    assert report("status")["entries"][0]["bytes"] > 0
+    assert json.loads(run("cache", "size", "--json"))["data"]["entries"][0]["path"] == str(cache)
+    assert report("cache", "clean", "--build", "old-build")["entries"] == []
+    assert report("cache", "prune")["entries"] == []
+    assert not report("cache", "clean")["confirmed"] and cache.exists()
+    assert report("cache", "clean", "--yes")["confirmed"] and not cache.exists()
+    tool = root / "flutter"
+    tool.write_text("""#!/bin/bash
+if [[ -z "$FLUTTER_XCODE_COMPILATION_CACHE_ENABLE_CACHING" ]]; then
+  printf '%s\\n' "$@"
+  exit 0
+fi
+[[ "$FLUTTER_XCODE_COMPILER_INDEX_STORE_ENABLE" == NO ]] || exit 88
+[[ "$FLUTTER_XCODE_COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS" == YES ]] || exit 89
+echo 'note: 2 hits / 4 cacheable tasks (50%)'
+echo 'private-output' >&2
+exit "${TEST_EXIT:-0}"
+""")
+    tool.chmod(0o755)
+    failed = dict(env, TEST_EXIT="17")
+    run("exec", "--", "flutter", "build", "ios", "private-argument", variables=failed, code=17)
+    runs = report("benchmark", "--", "flutter", "build", "ios")["runs"]
+    assert set(runs) == {"baseline", "cold", "warm"}
+    partial = report("benchmark", "--", "flutter", "build", "ios", variables=failed, code=17)
+    assert partial["runs"]["baseline"]["status"] == 17
+    stats = report("stats", "--current-project", variables=missing)
+    assert stats["builds"] == stats["failures"] == 1 and stats["hitRate"] == 0.5
+    assert stats["records"][0]["date"].endswith("Z")
+    assert stats["records"][0]["tool"] == "flutter"
+    assert report("stats", "--limit", "0")["records"] == []
+    assert report("stats", "--build", "Other")["builds"] == 0
+    saved = next((store / "history").glob("*.json")).read_text()
+    assert all(word not in saved for word in ("private-argument", "private-output", "demo app", str(root)))
+    policy.write_text('{"enabled":false,"root":"other"}')
+    assert run("exec", "--", "flutter", "build", "ios", variables=missing) == "build\nios\n"
+    assert run("env", "--flutter", variables=missing) == ""
+    policy.write_text('{"misspelled":true}')
+    report("config", error=True, code=1)
+    assert run("exec", "--", "flutter", "build", "apk", variables=missing) == "build\napk\n"
+    assert run("stats", "--json", variables=dict(missing, XCAS_PASSTHROUGH=str(tool))) == "stats\n--json\n"
+    assert run("run", "-d", "ios", variables=dict(env, XCAS_PASSTHROUGH=str(tool))) == "run\n-d\nios\n"
+print("Report and project checks passed")

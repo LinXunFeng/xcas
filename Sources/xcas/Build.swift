@@ -1,0 +1,107 @@
+import Foundation
+import XcasCore
+
+func log(_ text: String) {
+  FileHandle.standardError.write(Data(("xcas: " + text + "\n").utf8))
+}
+
+extension Metrics {
+  var description: String {
+    guard let hitRate else { return "cache n/a" }
+    return "cache \(hits)/\(total) (" + String(format: "%.1f%%)", 100 * hitRate)
+  }
+}
+
+extension Record {
+  var summary: String {
+    "\(date.ISO8601Format()) \(build) exit \(status) " + String(format: "%.2fs", seconds)
+      + " \(metrics.description)"
+  }
+}
+
+private final class Stream {
+  let pipe = Pipe()
+  var metrics = Metrics()
+
+  func forward(to output: FileHandle, group: DispatchGroup) {
+    DispatchQueue.global().async(group: group) { [self] in
+      var pending = Data()
+      while true {
+        let data = pipe.fileHandleForReading.availableData
+        if data.isEmpty { break }
+        output.write(data)
+        pending.append(data)
+        while let end = pending.firstIndex(of: 10) {
+          let line = pending[..<end]
+          if line.contains(58) { metrics.read(String(decoding: line, as: UTF8.self)) }
+          pending.removeSubrange(...end)
+        }
+        if pending.count > 65536 { pending.removeAll() }
+      }
+      metrics.read(String(decoding: pending, as: UTF8.self))
+    }
+  }
+}
+
+func run(
+  _ args: [String], env: Environment, build: String, tool: BuildTool,
+  projectID: String? = nil,
+  output: FileHandle = .standardOutput
+) throws -> Record {
+  let process = Process()
+  process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+  process.arguments = args
+  process.environment = env
+  let out = Stream()
+  let err = Stream()
+  process.standardOutput = out.pipe
+  process.standardError = err.pipe
+  let start = ProcessInfo.processInfo.systemUptime
+  try process.run()
+  let signals = [SIGINT, SIGTERM, SIGHUP].map { number in
+    signal(number, SIG_IGN)
+    let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+    source.setEventHandler {
+      if process.isRunning { kill(process.processIdentifier, number) }
+    }
+    source.resume()
+    return source
+  }
+  defer {
+    for source in signals {
+      source.cancel()
+      signal(Int32(source.handle), SIG_DFL)
+    }
+  }
+  let group = DispatchGroup()
+  out.forward(to: output, group: group)
+  err.forward(to: .standardError, group: group)
+  process.waitUntilExit()
+  group.wait()
+  let metrics = Metrics(
+    hits: out.metrics.hits + err.metrics.hits, total: out.metrics.total + err.metrics.total)
+  return Record(
+    date: Date(), build: build, seconds: ProcessInfo.processInfo.systemUptime - start,
+    status: process.terminationStatus + (process.terminationReason == .exit ? 0 : 128),
+    metrics: metrics, projectID: projectID,
+    tool: tool)
+}
+
+// Preserve the terminal and signal behavior when forwarding commands.
+func replaceProcess(_ originalCommand: [String], env: Environment) throws -> Never {
+  for (key, value) in env where environment[key] != value {
+    guard setenv(key, value, 1) == 0 else { throw Failure("Cannot set \(key)") }
+  }
+  // The forwarded arguments are the original argv suffix. Re-encoding them would
+  // replace non-UTF-8 bytes. Only IDE launches substitute the executable at argv[0].
+  let offset = Int(CommandLine.argc) - originalCommand.count
+  let argv = CommandLine.unsafeArgv.advanced(by: offset)
+  if offset == 0 {
+    guard let executable = strdup(originalCommand[0]) else {
+      throw Failure("Cannot allocate executable name")
+    }
+    argv[0] = executable
+  }
+  execvp(argv[0]!, argv)
+  throw Failure("Cannot run \(originalCommand[0]): \(String(cString: strerror(errno)))")
+}

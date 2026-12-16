@@ -1,0 +1,26 @@
+# Local build contract
+
+- Wrap xcodebuild, Flutter, FVM flutter and FVM spawn. Preserve arguments, output channels, interactive input and exit status. Support CI environment exports and optional Xcode configuration without rewriting existing projects.
+- Enable native compilation caching on Xcode 26+. Add project and checkout prefix mappings on 27+. Prefer explicit roots, then a containing Jenkins workspace or Flutter workspace, then the checkout. Preserve explicit build settings and DerivedData choices. Keep indexing unless CI mode is selected.
+- Provide doctor, status, cache size, scoped cleanup, history and a three-run benchmark. Report only observed cache diagnostics. Never persist command arguments or build output. Use dedicated benchmark caches and separate intermediates. Do not clean user build products or run publishing commands as a benchmark.
+- Verify native cross-directory reuse, Flutter iOS builds, failure handling and concurrent use. A shared remote server and publishing packages are outside this local build contract.
+
+## Passthrough
+
+- Ship one executable. Use `xcas exec [OPTIONS] -- COMMAND [ARGS...]` for explicit execution. Reject implicit shortcuts. Keep existing management commands and benchmark restrictions.
+- For IDE launches, `XCAS_PASSTHROUGH` names one executable on PATH or a path. Consume it before parsing any arguments and remove it from the environment. Forward even empty argument lists, help flags and names shared with xcas. Never split a command string.
+- Both entries use the same routing. Execute generic commands directly with the original arguments, working directory, streams, PID and exit status. Skip Xcode discovery and cache setup. Only xcodebuild and recognized Flutter/FVM invocations have cache integrations.
+
+## Flutter IDE launch
+
+- Use one Dart Code customTool with the adapter's SDK, unchanged arguments, working directory, machine streams and child exit status. Do not invoke Flutter discovery on launch.
+- Route Android and Web directly before Xcode probing, cache path resolution or locking. Resolve opaque connected Android IDs by exact match in ADB. Preserve existing Flutter settings.
+- For iOS, macOS and unresolved run targets, try Apple cache setup. If probing, mapping, permissions or locking fail, execute Flutter once without injecting settings. Do not retry a failed Flutter process.
+
+## Mac app preparation
+
+- Publish XcasCore as a SwiftPM library consumed by the standalone CLI. Provide public typed project resolution, settings, cache inventory, safe cleanup and history queries. Keep the library free of terminal output and process-wide state changes.
+- Support JSON for doctor, status, config, stats, cache size/clean/prune and benchmark. Return one versioned document on stdout, including errors. Preserve exit codes, human defaults, cleanup previews, shell exports and direct passthrough.
+- Aggregate recorded builds including failures, duration, observed builds, hits and lookups. Weight by lookups, keep absent observations distinct from zero hits. Allow history filtering by Xcode build and current project. Limit recent rows separately from totals. Read old records without migration, count malformed files, and keep arguments, output and project paths out of history.
+- Resolve the nearest .xcas.json in ancestors of the launch directory. Support enabled, root relative to the file, ci and diagnostics. Explicit options override file defaults. Provide config inspection without Xcode. Disabled execution forwards without cache preparation. Ignore configuration for generic, Android and web passthrough. Preserve best-effort Flutter launches.
+- Keep benchmarks separate from ordinary history. Do not infer savings from hit counts. Building a GUI and changing global IDE or Jenkins settings are outside this change.
