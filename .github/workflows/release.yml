@@ -35,13 +35,51 @@ jobs:
     needs: build
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
+    outputs:
+      formula_blob_sha: ${{ steps.publish.outputs.formula_blob_sha }}
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release
       - name: Publish GitHub Release
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" xcas-macos.tar.gz install.sh xcas.rb
+        run: |
+          sha=$(git hash-object xcas.rb)
+          echo "formula_blob_sha=$sha" >> "$GITHUB_OUTPUT"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" xcas-macos.tar.gz install.sh xcas.rb
+
+  update-tap:
+    needs: release
+    if: github.repository == 'LinXunFeng/xcas' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: tap
+        with:
+          client-id: ${{ secrets.TAP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.TAP_APP_PRIVATE_KEY }}
+          owner: LinXunFeng
+          repositories: homebrew-tap
+          permission-contents: write
+      - name: Request the update and verify the published formula
+        env:
+          GH_TOKEN: ${{ steps.tap.outputs.token }}
+          FORMULA_BLOB_SHA: ${{ needs.release.outputs.formula_blob_sha }}
+        run: |
+          tap=repos/LinXunFeng/homebrew-tap
+          gh api --method POST "$tap/dispatches" -f event_type=update-tap-xcas \
+            -f "client_payload[version]=${GITHUB_REF_NAME#v}"
+          for attempt in {1..30}; do
+            if sha=$(gh api "$tap/contents/Formula/xcas.rb?ref=main" --jq .sha) && [[ "$sha" == "$FORMULA_BLOB_SHA" ]]; then
+              echo "Homebrew formula matches $GITHUB_REF_NAME"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Check update_tap_xcas.yaml in LinXunFeng/homebrew-tap before retrying."
+          exit 1
