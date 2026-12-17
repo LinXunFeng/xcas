@@ -29,8 +29,8 @@ final class FlutterTargetTests: XCTestCase {
 
   func testExactDeviceMatch() {
     let listing =
-      "List of devices attached\nopaque-123\tdevice\nemulator-5586\tdevice\n192.168.1.8:5555\tdevice\nabc\toffline\n"
-    for id in ["opaque-123", "emulator-5586", "192.168.1.8:5555"] {
+      "List of devices attached\nopaque-123\tdevice\nemulator-5586\tdevice\n192.0.2.1:5555\tdevice\nabc\toffline\n"
+    for id in ["opaque-123", "emulator-5586", "192.0.2.1:5555"] {
       XCTAssertEqual(FlutterTarget.resolve(["run", "-d", id]) { listing }, .other)
     }
     for id in ["opaque", "abc", "not-in-list", "device", "attached"] {

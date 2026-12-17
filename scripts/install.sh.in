@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+
+install_xcas() (
+  unset XCAS_PASSTHROUGH
+  [ "$(uname -s)" = Darwin ] || { echo "xcas requires macOS" >&2; exit 1; }
+  dir="$HOME/.local/bin"
+  mkdir -p "$dir"
+  tmp=$(mktemp -d "$dir/.xcas.XXXXXXXX")
+  trap 'rm -rf "$tmp"' EXIT
+  cd "$tmp"
+  curl -qfsSL --proto '=https' -o xcas.tar.gz \
+    '@URL@'
+  echo '@SHA256@  xcas.tar.gz' | shasum -a 256 -c -
+  tar -xzf xcas.tar.gz xcas
+  [ "$(./xcas --version)" = 'xcas @VERSION@' ]
+  if [ -d "$dir/xcas" ]; then
+    echo "Cannot replace a directory with xcas" >&2
+    exit 1
+  fi
+  mv -f xcas "$dir/xcas"
+  echo 'Installed xcas @VERSION@ in ~/.local/bin'
+)
+
+install_xcas

@@ -2,8 +2,11 @@ import CryptoKit
 import Foundation
 import XcasCore
 
+let cliVersion = "0.1.0"
+
 let help = """
   Usage: xcas exec [--root DIR] [--ci] [--diagnostics] [--dry-run] -- COMMAND ...
+         xcas --version
          xcas doctor | status | config [--json]
          xcas stats [--limit N] [--build ID] [--current-project] [--json]
          xcas flutter init [--vscode | --android-studio]
@@ -25,6 +28,7 @@ let help = """
 
 enum Operation: String {
   case exec, config, doctor, status, stats, env, flutter
+  case version = "--version"
   case initialize = "init"
   case rollback, cache, benchmark, help
 }
@@ -166,6 +170,8 @@ func execute(_ input: [String], passthrough target: String?, report: Report) thr
   }
 
   switch options.operation {
+  case .version:
+    print("xcas \(cliVersion)")
   case .help:
     print(help)
   case .rollback:
