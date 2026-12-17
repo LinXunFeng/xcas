@@ -2,6 +2,7 @@ name: Build and release
 
 on:
   pull_request:
+  workflow_dispatch: # Sync the latest published release without building or publishing.
   push:
     branches: [main]
     tags: ['v*']
@@ -11,6 +12,7 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -33,10 +35,8 @@ jobs:
 
   release:
     needs: build
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
-    outputs:
-      formula_blob_sha: ${{ steps.publish.outputs.formula_blob_sha }}
     permissions:
       contents: write
     steps:
@@ -44,24 +44,36 @@ jobs:
         with:
           name: release
       - name: Publish GitHub Release
-        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha=$(git hash-object xcas.rb)
-          echo "formula_blob_sha=$sha" >> "$GITHUB_OUTPUT"
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" xcas-macos.tar.gz install.sh xcas.rb
 
   update-tap:
     needs: release
-    if: github.repository == 'LinXunFeng/xcas' && github.ref_type == 'tag'
+    if: >-
+      !cancelled() && github.repository == 'LinXunFeng/xcas' &&
+      (needs.release.result == 'success' ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
-    permissions: {}
     steps:
+      - name: Resolve the published formula
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$GITHUB_REF_NAME
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern xcas.rb
+          sha=$(git hash-object xcas.rb)
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          echo "FORMULA_BLOB_SHA=$sha" >> "$GITHUB_ENV"
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: tap
         with:
-          client-id: ${{ secrets.TAP_APP_CLIENT_ID }}
+          client-id: ${{ secrets.TAP_APP_CLIENT_ID || secrets.TAP_APP_ID }}
           private-key: ${{ secrets.TAP_APP_PRIVATE_KEY }}
           owner: LinXunFeng
           repositories: homebrew-tap
@@ -69,14 +81,13 @@ jobs:
       - name: Request the update and verify the published formula
         env:
           GH_TOKEN: ${{ steps.tap.outputs.token }}
-          FORMULA_BLOB_SHA: ${{ needs.release.outputs.formula_blob_sha }}
         run: |
           tap=repos/LinXunFeng/homebrew-tap
           gh api --method POST "$tap/dispatches" -f event_type=update-tap-xcas \
-            -f "client_payload[version]=${GITHUB_REF_NAME#v}"
+            -f "client_payload[version]=${RELEASE_TAG#v}"
           for attempt in {1..30}; do
             if sha=$(gh api "$tap/contents/Formula/xcas.rb?ref=main" --jq .sha) && [[ "$sha" == "$FORMULA_BLOB_SHA" ]]; then
-              echo "Homebrew formula matches $GITHUB_REF_NAME"
+              echo "Homebrew formula matches $RELEASE_TAG"
               exit 0
             fi
             sleep 10
