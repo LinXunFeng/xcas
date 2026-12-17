@@ -1,0 +1,108 @@
+# Flutter 和 FVM
+
+[English](flutter.md) · [使用指南](README-zh.md)
+
+## IDE 调试
+
+1. 在包含 `pubspec.yaml` 的应用目录运行 `xcas flutter init`。
+2. 用 IDE 打开该目录，选择 **Flutter (xcas)**。
+3. 选择设备，在 VS Code 按 **F5**，或在 Android Studio 点击 **Run** / **Debug**。
+
+| 用法 | 命令 |
+| --- | --- |
+| 配置两个 IDE | `xcas flutter init` |
+| 只配置 VS Code | `xcas flutter init --vscode` |
+| 只配置 Android Studio | `xcas flutter init --android-studio` |
+| 移除自动生成的配置 | `xcas flutter rollback` |
+
+- **VS Code** 在 `.vscode/launch.json` 中新增一项，使用当前 xcas 路径。
+- **Android Studio** 在 `.run/Flutter_xcas.run.xml` 中保存本机缓存设置，入口为 `lib/main.dart`。只加速 iOS 和 macOS 原生编译。
+- **更新** 移动项目、更换 Xcode 或 xcas 安装路径后，重新运行初始化命令。请勿提交本机路径。
+- **保留自定义配置** 在生成区域外添加配置。遇到同名项或生成内容被修改时，xcas 会停止覆盖。手动添加的配置需自行移除。
+
+<details>
+<summary>手动配置 VS Code</summary>
+
+安装后，在已有的 Dart 启动配置中添加 `customTool`，将 `XCAS_PASSTHROUGH` 合并到 `env`，保留原来的 `cwd`、`args` 和 `toolArgs`。例如在 Flutter 应用根目录打开项目时可以使用下面的配置。
+
+```json
+{
+  "name": "Flutter (xcas)",
+  "type": "dart",
+  "request": "launch",
+  "customTool": "${env:HOME}/.local/bin/xcas",
+  "env": { "XCAS_PASSTHROUGH": "flutter" }
+}
+```
+
+选择设备后按 F5，同一份配置可切换平台。保留默认的 `customToolReplacesArgs`。包装器优先使用调试适配器提供的 `FLUTTER_ROOT/bin/flutter`，缺少该变量时从 PATH 查找 Flutter。
+
+- Android 和 Web 目标直接启动 Flutter，跳过 Xcode 和缓存初始化。设备 ID 不明确时最多等待 600 毫秒查询 `adb devices`，按已连接设备的完整 ID 匹配。不会执行 `flutter devices`。可通过 ANDROID_HOME 或 ANDROID_SDK_ROOT 指定 SDK。
+- iOS、macOS 和未识别的目标会尝试启用缓存。未指定设备、使用 ID 前缀或 ADB 不可用时，Android 也可能进入此分支。Flutter 仅在 Apple 构建中使用这些参数。若 Xcode 探测或缓存初始化失败，仍按原参数启动。Flutter 自身报错不会触发重试。
+- 调试会话由 Flutter 直接接管，不写 xcas 构建历史。热重载仍由 Flutter 处理。
+
+</details>
+
+<details>
+<summary>手动配置 Android Studio</summary>
+
+1. 在 Flutter 应用目录运行以下命令，将全部变量复制到剪贴板。
+
+   ```sh
+   xcas exec --dry-run -- flutter run | pbcopy
+   ```
+
+2. 打开 **Run → Edit Configurations**，复制现有的 **Flutter** 配置，命名为 `Flutter (xcas)`。
+3. 点击 **Environment variables** 旁的 **…**，在变量表中点击 **Paste**，再点 **OK**。
+4. 保存配置，选择 iOS 模拟器或 macOS，点击 **Run** 或 **Debug**。
+
+> 变量里有本机路径，请勿提交。移动项目或切换 Xcode 后，重新生成并更新变量。此方式不写入 xcas 历史。
+
+</details>
+
+## 终端
+
+进入 Flutter 应用目录，在原命令前加 `xcas exec --`。
+
+| 目标 | 命令 |
+| --- | --- |
+| 运行 | `xcas exec -- flutter run` |
+| 用 FVM 运行 | `xcas exec -- fvm flutter run` |
+| 构建 iOS 模拟器版本 | `xcas exec -- flutter build ios --simulator --debug -v` |
+| 用 FVM 构建 macOS 版本 | `xcas exec -- fvm flutter build macos --release -v` |
+
+- **查看命中次数**：用 `-v` 构建后，运行 `xcas stats --current-project`。`flutter run` 支持热重载，不写入历史。
+- **多包仓库**：xcas 会查找 `melos.yaml` 或 Dart workspace。若应用在 `apps/mobile`，可用以下命令指定仓库根目录并预览配置。去掉 `--dry-run` 即可构建。
+
+```sh
+xcas exec --root ../.. --dry-run -- flutter build ios
+```
+## CI 和 Jenkins
+
+### 能改构建命令时，直接用 exec
+
+在应用目录任选一种方式。`--ci` 会关闭索引。
+
+| SDK | 命令 |
+| --- | --- |
+| Flutter | `xcas exec --ci -- flutter build ipa --release` |
+| FVM | `xcas exec --ci -- fvm flutter build ipa --release` |
+| FVM 指定版本 | `xcas exec --ci -- fvm spawn 3.44.9 build ipa --release` |
+
+把 `3.44.9` 换成项目版本。构建结束后查看耗时、退出码和命中次数。加 `-v` 可查看详细日志，注意限制访问权限。
+
+### 需要保留原脚本时，先加载环境变量
+
+在同一个 Shell 中运行以下命令。第三行可换成原打包脚本。
+
+```sh
+exports="$(xcas env --flutter --ci)" || exit 1
+eval "$exports"
+flutter build ipa --release
+```
+
+1. `xcas env` 生成环境变量配置。生成失败时，`exit 1` 终止脚本。
+2. `eval` 让设置在当前 Shell 中生效。
+3. 原脚本沿用这些设置。切换目录或 Xcode 后，重新执行前两行。
+
+> 仅加载环境变量不会写入 xcas 历史。多个任务同时打包时，参考[跨任务复用缓存](xcode-zh.md#跨任务复用缓存)。
