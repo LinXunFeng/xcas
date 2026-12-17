@@ -24,3 +24,10 @@
 - Aggregate recorded builds including failures, duration, observed builds, hits and lookups. Weight by lookups, keep absent observations distinct from zero hits. Allow history filtering by Xcode build and current project. Limit recent rows separately from totals. Read old records without migration, count malformed files, and keep arguments, output and project paths out of history.
 - Resolve the nearest .xcas.json in ancestors of the launch directory. Support enabled, root relative to the file, ci and diagnostics. Explicit options override file defaults. Provide config inspection without Xcode. Disabled execution forwards without cache preparation. Ignore configuration for generic, Android and web passthrough. Preserve best-effort Flutter launches.
 - Keep benchmarks separate from ordinary history. Do not infer savings from hit counts. Building a GUI and changing global IDE or Jenkins settings are outside this change.
+
+## Flutter IDE configuration
+
+- Run `xcas flutter init` in the app root to create **Flutter (xcas)** for both editors. Select one with `--vscode` or `--android-studio`. Repeating the command refreshes generated settings without adding a second entry.
+- VS Code runs the current xcas executable with the debugger's Flutter SDK. Android Studio starts Flutter with the current project's Xcode settings and the default entry point `lib/main.dart`.
+- Preserve existing launch configurations, comments and custom arguments. Check both destinations for conflicts before writing. Refuse to replace user files or modified generated content. Keep generated paths local.
+- `xcas flutter rollback` removes only managed content, even without Xcode or when caching is disabled. Leave unrelated settings intact. Keep native `xcas init` and `xcas rollback` independent.

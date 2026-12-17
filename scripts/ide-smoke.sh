@@ -47,6 +47,118 @@ for args in [['exec', '--'], ['exec', '--', ''], ['flutter', 'run'], ['exec', 'r
 assert not pathlib.Path(env['XCAS_HOME']).exists()
 PASSTHROUGH
 
+python3 - "$tool" <<'SETUP'
+import json, os, pathlib, subprocess, sys, xml.etree.ElementTree as ET
+
+tool = sys.argv[1]
+app = pathlib.Path("app & '中文").resolve()
+app.mkdir()
+launch = app / ".vscode/launch.json"
+studio = app / ".run/Flutter_xcas.run.xml"
+cache = str(app / 'cache "a&b"')
+missing = str(app / 'missing')
+
+def run(*args, fail=False, **env):
+    result = subprocess.run([tool, "flutter", *args], cwd=app, text=True, capture_output=True,
+                            env={**os.environ, "XCAS_HOME": cache, **env})
+    assert result.returncode == int(fail), (args, result)
+
+run("init", "--vscode", fail=True)
+(app / "pubspec.yaml").write_text("name: demo\n")
+for args in [[], ["run"], ["init", "--vscode", "--android-studio"], ["rollback", "--ci"]]:
+    run(*args, fail=True)
+run("init")
+original = launch.read_bytes(), studio.read_bytes()
+run("init")
+assert original[0] == launch.read_bytes(), launch.read_text()
+assert original[1] == studio.read_bytes()
+# Parse the generated entry without the JSONC markers.
+block = launch.read_text().split("// xcas:begin ")[1].split("\n", 1)[1].split("// xcas:end")[0]
+item = json.loads(block.strip().removesuffix(","))
+assert item["name"] == "Flutter (xcas)" and item["type"] == "dart" and item["request"] == "launch"
+assert os.path.samefile(item["customTool"], tool) and item["env"] == {"XCAS_PASSTHROUGH": "flutter"}
+config = ET.parse(studio).find("configuration")
+assert config.get("name") == item["name"] and config.get("type") == "FlutterRunConfigurationType"
+assert config.find("option[@name='filePath']").get("value") == "$PROJECT_DIR$/lib/main.dart"
+entries = config.findall("option[@name='envs']/entry")
+actual = {e.get("key"): e.get("value") for e in entries}
+expected = subprocess.check_output([tool, "exec", "--dry-run", "--", "flutter", "run"], cwd=app,
+                                   env=dict(os.environ, XCAS_HOME=cache), text=True)
+assert actual == dict(line.split("=", 1) for line in expected.splitlines())
+run("init", "--android-studio", XCAS_HOME=cache+"2")
+assert studio.read_bytes() != original[1] and launch.read_bytes() == original[0]
+run("rollback", DEVELOPER_DIR=missing)
+run("rollback")
+assert not launch.exists() and not studio.exists()
+
+# Comments, nested arrays, trailing commas, CRLF and user arguments survive exactly.
+for raw in [b'{}', b'{"version":"0.2.0"}', b'{"configurations":[]}',
+            b'{// "configurations":[\r\n"compounds":[{"configurations":["dev"]}],'
+            b'"configurations" /* [ */ : [{"name":"dev","args":["https://a","[","]"],'
+            b'"toolArgs":["--verbose"],"cwd":"apps/foo","env":{"A":"B"}},],}']:
+    launch.write_bytes(raw)
+    run("init", "--vscode", DEVELOPER_DIR=missing)
+    assert not studio.exists()
+    run("init", "--vscode")
+    assert launch.read_text().count("Flutter (xcas)") == 1
+    run("rollback")
+    assert launch.read_bytes() == raw
+
+for bad in ['{"configurations":[{"name":"Flutter (xcas)"}]}', '{"configurations":false}', '{']:
+    launch.write_text(bad)
+    run("init", fail=True)
+    assert launch.read_text() == bad and not studio.exists()
+launch.unlink()
+studio.write_text("<user/>")
+run("init", fail=True)
+run("rollback")
+assert not launch.exists() and studio.read_text() == "<user/>"
+studio.unlink()
+studio.parent.rmdir()
+studio.parent.touch()
+run("init", fail=True)
+assert not launch.exists()
+run("init", "--vscode")
+run("rollback")
+assert not launch.exists() and studio.parent.is_file()
+studio.parent.unlink()
+studio.parent.mkdir()
+other = studio.with_name("existing.run.xml")
+other.write_text('<component><configuration name="Flutter (xcas)" type="FlutterRunConfigurationType"/></component>')
+run("init", fail=True)
+assert not launch.exists() and not studio.exists()
+other.unlink()
+launch.symlink_to(app / "pubspec.yaml")
+run("init", fail=True)
+assert not studio.exists() and launch.is_symlink()
+run("init", "--android-studio")
+run("rollback")
+assert not studio.exists() and launch.is_symlink()
+launch.unlink()
+run("init", "--android-studio")
+assert not launch.exists()
+run("init")
+for dest in [studio, launch]:
+    before = dest.read_text()
+    dest.write_text(before.replace("Flutter (xcas)", "my edit"))
+    edited = launch.read_bytes(), studio.read_bytes()
+    run("init", fail=True)
+    run("rollback", fail=True)
+    assert edited == (launch.read_bytes(), studio.read_bytes())
+    dest.write_text(before)
+before = launch.read_text()
+for edited in [before.replace("    // xcas:begin", "  // xcas:begin"),
+               before.replace("// xcas:begin new ", "// xcas:begin ")]:
+    launch.write_text(edited)
+    run("rollback", fail=True)
+    assert launch.read_text() == edited and studio.exists()
+launch.write_text(before)
+(app / ".xcas.json").write_text('{"enabled":false}')
+run("init", fail=True)
+run("rollback")
+assert not launch.exists() and not studio.exists()
+SETUP
+
 export XCAS_PASSTHROUGH=flutter
 cat > "$FLUTTER_ROOT/bin/flutter" <<'EOF'
 #!/bin/bash

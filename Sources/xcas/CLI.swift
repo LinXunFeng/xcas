@@ -6,6 +6,8 @@ let help = """
   Usage: xcas exec [--root DIR] [--ci] [--diagnostics] [--dry-run] -- COMMAND ...
          xcas doctor | status | config [--json]
          xcas stats [--limit N] [--build ID] [--current-project] [--json]
+         xcas flutter init [--vscode | --android-studio]
+         xcas flutter rollback
          xcas env --flutter [--ci] [--root DIR]
          xcas init [--root DIR] | rollback
          xcas cache [--json] size | clean [--build ID] [--yes] | prune [--yes]
@@ -16,12 +18,13 @@ let help = """
   Other commands pass through unchanged. IDE: XCAS_PASSTHROUGH=COMMAND xcas [ARGS ...]
   --ci disables indexing. --diagnostics requests compiler cache remarks.
   --dry-run prints injected settings only. Cache removal previews unless --yes.
+  flutter init sets up both IDEs by default. flutter rollback removes managed settings.
   init writes Xcas.xcconfig for manual inclusion. rollback removes an unchanged file.
   XCAS_HOME overrides ~/Library/Caches/xcas. Xcode 26+ required, mapping on 27+.
   """
 
 enum Operation: String {
-  case exec, config, doctor, status, stats, env
+  case exec, config, doctor, status, stats, env, flutter
   case initialize = "init"
   case rollback, cache, benchmark, help
 }
@@ -34,6 +37,7 @@ struct Options {
   var limit = 20
   var build: String?
   var currentProject = false
+  var flutterSetup = FlutterSetup.both
   let operation: Operation
   var args: [String]
 
@@ -54,6 +58,10 @@ struct Options {
     operation = command
     args.removeFirst()
     if operation == .cache { return }
+    if operation == .flutter {
+      flutterSetup = try FlutterSetup(args)
+      return
+    }
     while let first = args.first {
       if first == "--" {
         args.removeFirst()
@@ -216,6 +224,22 @@ func execute(_ input: [String], passthrough target: String?, report: Report) thr
         print("CAS writable.")
       }
     }
+  case .flutter:
+    let setup = options.flutterSetup
+    var variables = Environment()
+    if setup != .rollback {
+      let project = try options.project()
+      guard project.enabled else { throw Failure("Caching disabled by project") }
+      if setup != .vscode {
+        let tool = try Toolchain.detect()
+        let store = Store(base: try Store.location(), toolchain: tool)
+        try store.withLock(exclusive: false) { try store.prepare() }
+        // Standardize after creation so /private/var aliases are stable across runs.
+        let settings = try project.settings(for: tool, cache: store.cache.standardizedFileURL)
+        variables = flutterExports(settings, env: [:])
+      }
+    }
+    try setup.apply(variables)
   case .initialize, .env:
     let project = try options.project()
     guard project.enabled else {
