@@ -35,7 +35,7 @@ The nearest set of shared defaults for builds launched from a project directory.
 
 **Recorded build**
 
-A completed non-interactive build supervised by xcas. It may fail or finish without reporting any cache lookups.
+A completed build supervised by xcas or identified from Xcode's build history by its cache domain. It may fail or finish without reporting any cache lookups.
 
 **Observed build**
 

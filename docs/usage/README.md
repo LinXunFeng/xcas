@@ -22,4 +22,4 @@
 | Build times and cache hits | `xcas stats --current-project` |
 | Compare build times | [Run a three-build benchmark](cli.md#benchmark) |
 
-> Direct Xcode builds and `flutter run` leave no history. With `cache n/a`, the log has too little information to count hits.
+> `stats` imports Xcode builds using the xcas cache directory, including native builds during `flutter run`. With `cache n/a`, the log has too little information to count hits.

@@ -164,7 +164,11 @@ public struct Project: Encodable {
     root = try mappingRoot(
       from: directory, explicit: explicit, env: environment, requireValidRoot: enabled
     ).path
-    projectID = SHA256.hash(data: Data(root.utf8)).map { String(format: "%02x", $0) }.joined()
+    projectID = Self.identifier(root)
+  }
+
+  static func identifier(_ root: String) -> String {
+    SHA256.hash(data: Data(root.utf8)).map { String(format: "%02x", $0) }.joined()
   }
 
   public func settings(for tool: Toolchain, cache: URL) throws -> Environment {

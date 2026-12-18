@@ -306,6 +306,7 @@ func help(for topic: Operation?, language: Language = .current) -> String {
       """
       Usage: xcas stats [options]
 
+      Import Xcode builds using this cache from standard DerivedData.
       Show totals for all matching builds and a list of recent builds.
 
       Options:
@@ -317,6 +318,7 @@ func help(for topic: Operation?, language: Language = .current) -> String {
       """
       用法： xcas stats [选项]
 
+      自动从默认 DerivedData 导入使用此缓存的 Xcode 构建。
       显示所有匹配构建的汇总数据和最近的构建记录。
 
       选项：

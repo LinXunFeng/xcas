@@ -59,6 +59,10 @@ xcas stats --json --build 27A9275
 
 Each JSON response contains `schemaVersion: 1`, `command` and either `data` or `error`. Also supported on doctor, cache clean/prune and benchmark. Place the flag before the benchmark separator. Benchmark logs go to stderr. A failing build returns its exit code and completed runs. Leave the flag off for human output.
 
+`stats` automatically imports completed Xcode builds from `.xcactivitylog` files under `~/Library/Developer/Xcode/DerivedData` when the CAS path matches `<Xcode build ID>/CAS` in the active xcas store. Custom DerivedData locations and missing or unrecognized logs are skipped. Only sanitized records are saved, keyed by log ID.
+
+Imported durations cover the Xcode build. Status 0 means success or warnings and 1 means an error. When exactly one command for the same project and Xcode build ID spans the build, its duration and exit status take precedence. Only missing metrics are filled in. Builds without summaries contribute no lookups. Hits describe reuse in this cache and cannot quantify additional time saved.
+
 Stats cover all matching recorded builds, including failures. The default limit of 20 only caps recent rows. Use 0 for totals only. `hitRate` is hits divided by observed lookups (0–1), omitted when unknown. Dates use ISO 8601, durations use seconds and cache sizes use allocated bytes rounded to KiB. `skipped` counts unreadable files before filtering. Older records lack a project ID and are excluded by `--current-project`. Changing the mapping root changes the ID.
 
 Swift clients can depend on the `XcasCore` library product. Use `Project(directory:)` for effective settings, `History(base:)` for statistics and `Store(base:toolchain:).manage(.size)` for cache inventory. Run filesystem and toolchain queries off the main thread.

@@ -30,11 +30,11 @@ public struct Record: Codable {
   public let build: String
   public let seconds: Double
   public let status: Int32
-  public let metrics: Metrics
+  public fileprivate(set) var metrics: Metrics
   public let projectID: String?
   public let tool: BuildTool?
 
-  fileprivate var valid: Bool {
+  var valid: Bool {
     if let projectID, projectID.utf8.count != 64 || !projectID.allSatisfy(\.isHexDigit) {
       return false
     }
@@ -69,7 +69,10 @@ public struct History: Encodable {
   public let total: Int
   public let hitRate: Double?
 
-  public init(base: URL, limit: Int = 20, build: String? = nil, projectID: String? = nil) throws {
+  public init(
+    base: URL, limit: Int = 20, build: String? = nil, projectID: String? = nil,
+    derivedData: URL? = nil
+  ) throws {
     guard limit >= 0 else { throw Failure.negativeLimit }
     let directory = base.appendingPathComponent("history")
     let entries =
@@ -77,6 +80,8 @@ public struct History: Encodable {
       ? try files.contentsOfDirectory(
         at: directory, includingPropertiesForKeys: [.isRegularFileKey], options: .skipsHiddenFiles)
       : []
+    var supervised = [Record]()
+    var imported = [UUID: Record]()
     var rows = [Record]()
     var builds = 0
     var failures = 0
@@ -93,6 +98,24 @@ public struct History: Encodable {
         skipped += 1
         continue
       }
+      let name = file.deletingPathExtension().lastPathComponent
+      if name.hasPrefix("activity-"),
+        let id = UUID(uuidString: String(name.dropFirst("activity-".count)))
+      {
+        imported[id] = row
+      } else {
+        supervised.append(row)
+      }
+    }
+    if let derivedData {
+      ActivityLog.scan(derivedData, base: base, known: Set(imported.keys)) { id, row in
+        imported[id] = row
+        // A read-only store can still report the current observations.
+        try? Store(base: base, build: row.build).record(row, activityID: id)
+      }
+    }
+    for row in Self.merge(supervised, activities: imported.values).sorted(by: { $0.date > $1.date })
+    {
       guard build == nil || row.build == build, projectID == nil || row.projectID == projectID
       else { continue }
       guard (seconds + row.seconds).isFinite else {
@@ -105,10 +128,9 @@ public struct History: Encodable {
       builds += 1
       if row.status != 0 { failures += 1 }
       if row.metrics.total > 0 { observed += 1 }
-      if limit > 0 { rows.append(row) }
+      if rows.count < limit { rows.append(row) }
     }
-    if limit > 0 { rows.sort { $0.date > $1.date } }
-    records = Array(rows.prefix(limit))
+    records = rows
     self.skipped = skipped
     self.builds = builds
     self.failures = failures
@@ -117,5 +139,34 @@ public struct History: Encodable {
     hits = metrics.hits
     total = metrics.total
     hitRate = metrics.hitRate
+  }
+
+  // One Flutter command can span several Xcode builds. Keep command metrics when present.
+  private static func merge(_ commands: [Record], activities: some Sequence<Record>)
+    -> [Record]
+  {
+    var rows = commands
+    let indices = Dictionary(grouping: commands.indices, by: { commands[$0].projectID })
+    for activity in activities {
+      guard let id = activity.projectID, let candidates = indices[id] else {
+        rows.append(activity)
+        continue
+      }
+      let matches = candidates.filter { index in
+        let command = commands[index]
+        return command.build == activity.build && command.date >= activity.date
+          && command.date.addingTimeInterval(-command.seconds)
+            <= activity.date.addingTimeInterval(-activity.seconds)
+      }
+      guard matches.count == 1, let index = matches.first else {
+        rows.append(activity)
+        continue
+      }
+      if commands[index].metrics.total == 0 {
+        rows[index].metrics.hits += activity.metrics.hits
+        rows[index].metrics.total += activity.metrics.total
+      }
+    }
+    return rows
   }
 }

@@ -22,4 +22,4 @@
 | 构建耗时、缓存命中次数 | `xcas stats --current-project` |
 | 对比构建耗时 | [跑三轮基准测试](cli-zh.md#基准测试) |
 
-> Xcode 直接构建和 `flutter run` 不写入历史。`cache n/a` 表示日志缺少统计，命中次数未知。
+> `stats` 会自动导入使用 xcas 缓存目录的 Xcode 构建，包括 `flutter run` 触发的原生构建。`cache n/a` 表示日志缺少统计，命中次数未知。

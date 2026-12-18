@@ -24,6 +24,7 @@
 - Aggregate recorded builds including failures, duration, observed builds, hits and lookups. Weight by lookups, keep absent observations distinct from zero hits. Allow history filtering by Xcode build and current project. Limit recent rows separately from totals. Read old records without migration, count malformed files, and keep arguments, output and project paths out of history.
 - Resolve the nearest .xcas.json in ancestors of the launch directory. Support enabled, root relative to the file, ci and diagnostics. Explicit options override file defaults. Provide config inspection without Xcode. Disabled execution forwards without cache preparation. Ignore configuration for generic, Android and web passthrough. Preserve best-effort Flutter launches.
 - Keep benchmarks separate from ordinary history. Do not infer savings from hit counts. Building a GUI and changing global IDE or Jenkins settings are outside this change.
+- Import completed Xcode build activity logs from standard DerivedData during stats. Require the exact managed CAS path, count only Xcode summary notes, and retain builds without a summary as unobserved. Deduplicate by log ID and supplement matching supervised builds without counting them twice. Preserve filtering, JSON, and interactive launch behavior.
 
 ## Flutter IDE configuration
 

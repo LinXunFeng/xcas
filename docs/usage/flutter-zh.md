@@ -39,7 +39,7 @@
 
 - Android 和 Web 目标直接启动 Flutter，跳过 Xcode 和缓存初始化。设备 ID 不明确时最多等待 600 毫秒查询 `adb devices`，按已连接设备的完整 ID 匹配。不会执行 `flutter devices`。可通过 ANDROID_HOME 或 ANDROID_SDK_ROOT 指定 SDK。
 - iOS、macOS 和未识别的目标会尝试启用缓存。未指定设备、使用 ID 前缀或 ADB 不可用时，Android 也可能进入此分支。Flutter 仅在 Apple 构建中使用这些参数。若 Xcode 探测或缓存初始化失败，仍按原参数启动。Flutter 自身报错不会触发重试。
-- 调试会话由 Flutter 直接接管，不写 xcas 构建历史。热重载仍由 Flutter 处理。
+- Flutter 接管调试和热重载。原生构建完成后，运行 `xcas stats --current-project` 查看 Xcode 的缓存统计。
 
 </details>
 
@@ -56,7 +56,7 @@
 3. 点击 **Environment variables** 旁的 **…**，在变量表中点击 **Paste**，再点 **OK**。
 4. 保存配置，选择 iOS 模拟器或 macOS，点击 **Run** 或 **Debug**。
 
-> 变量里有本机路径，请勿提交。移动项目或切换 Xcode 后，重新生成并更新变量。此方式不写入 xcas 历史。
+> 变量里有本机路径，请勿提交。移动项目或切换 Xcode 后，重新生成并更新变量。可用 `xcas stats --current-project` 导入构建记录。
 
 </details>
 
@@ -71,7 +71,7 @@
 | 构建 iOS 模拟器版本 | `xcas exec -- flutter build ios --simulator --debug -v` |
 | 用 FVM 构建 macOS 版本 | `xcas exec -- fvm flutter build macos --release -v` |
 
-- **查看命中次数**：用 `-v` 构建后，运行 `xcas stats --current-project`。`flutter run` 支持热重载，不写入历史。
+- **查看命中次数**：运行 `xcas stats --current-project`，无需加 `-v`。只触发 Dart 热重载不会产生新的 Xcode 构建。
 - **多包仓库**：xcas 会查找 `melos.yaml` 或 Dart workspace。若应用在 `apps/mobile`，可用以下命令指定仓库根目录并预览配置。去掉 `--dry-run` 即可构建。
 
 ```sh

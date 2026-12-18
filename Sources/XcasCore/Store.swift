@@ -68,10 +68,11 @@ public struct Store {
     }
   }
 
-  package func record(_ result: Record) throws {
+  package func record(_ result: Record, activityID: UUID? = nil) throws {
     let directory = base.appendingPathComponent("history")
     try files.createDirectory(at: directory, withIntermediateDirectories: true)
-    let path = directory.appendingPathComponent(UUID().uuidString + ".json")
+    let name = activityID.map { "activity-" + $0.uuidString } ?? UUID().uuidString
+    let path = directory.appendingPathComponent(name + ".json")
     try JSONEncoder().encode(result).write(to: path, options: .atomic)
   }
 

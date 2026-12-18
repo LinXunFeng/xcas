@@ -59,6 +59,10 @@ xcas stats --json --build 27A9275
 
 JSON 响应包含 `schemaVersion: 1`、`command` 和 `data` 或 `error`。doctor、cache clean/prune 和 benchmark 也支持该选项。benchmark 的选项放在分隔符前，日志走标准错误，构建失败仍返回已执行轮次和实际退出码。省略该选项可查看文本输出。
 
+`stats` 自动读取 `~/Library/Developer/Xcode/DerivedData` 下已完成的 Xcode 构建日志（`.xcactivitylog`），仅导入使用当前 xcas 存储目录下 `<Xcode 构建编号>/CAS` 的构建。自定义 DerivedData 路径、缺失或无法识别的日志不在导入范围内。首次读取后只保存脱敏的构建记录，按日志 ID 去重。
+
+导入的耗时只覆盖 Xcode 构建，状态 0 表示成功或有警告，1 表示错误。同一项目和 Xcode 版本下，如果只有一条命令记录的执行时间包含该构建，则保留命令的耗时和退出码，只补缺失的统计。没有汇总的构建不参与命中率计算。命中率反映该缓存目录的使用情况，无法据此推算额外节省的时间。
+
 统计包括所有匹配的成功和失败构建，默认只展示最近 20 条明细。用 `--limit 0` 仅查看汇总。`hitRate` 为总命中数除以总查询数，取值 0 到 1，缺少观测时省略。日期采用 ISO 8601，耗时单位为秒，缓存占用按 KiB 计量后换算为字节。`skipped` 统计筛选前无法读取的文件数。旧记录没有项目标识，使用 `--current-project` 时会排除。改变映射根目录会改变项目标识。
 
 Swift 客户端可直接依赖 `XcasCore`。用 `Project(directory:)` 解析项目配置、`History(base:)` 读取统计、`Store(base:toolchain:).manage(.size)` 查询缓存。在主线程之外执行文件和工具链查询。

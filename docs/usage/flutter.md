@@ -39,7 +39,7 @@ Select a device and press F5. Leave `customToolReplacesArgs` at its default. The
 
 - Android and web targets bypass Xcode and cache setup. For opaque IDs, xcas waits up to 600 ms for an exact connected ID in `adb devices` without running `flutter devices`. Set ANDROID_HOME or ANDROID_SDK_ROOT to select your SDK.
 - iOS, macOS and unresolved targets attempt cache setup. Missing selectors, ID prefixes or unavailable ADB can put Android in this group. Flutter consumes these settings only for Apple builds. If Xcode detection or cache setup fails, Flutter still launches unchanged. A failing Flutter process is never retried.
-- Flutter owns the debug session and hot reload. Interactive runs do not create xcas history records.
+- Flutter owns the debug session and hot reload. After a native build, run `xcas stats --current-project` to see Xcode cache statistics.
 
 </details>
 
@@ -56,7 +56,7 @@ Select a device and press F5. Leave `customToolReplacesArgs` at its default. The
 3. Click **…** beside **Environment variables**. In the variables table, click **Paste**, then **OK**.
 4. Save the configuration, select an iOS simulator or macOS, then click **Run** or **Debug**.
 
-> Keep these machine-specific paths out of version control. Refresh the variables after moving the project or switching Xcode. This setup leaves no xcas history.
+> Keep these machine-specific paths out of version control. Refresh the variables after moving the project or switching Xcode. Use `xcas stats --current-project` to import builds.
 
 </details>
 
@@ -71,7 +71,7 @@ From the Flutter app directory, prefix your command with `xcas exec --`.
 | Build for the iOS Simulator | `xcas exec -- flutter build ios --simulator --debug -v` |
 | Build for macOS with FVM | `xcas exec -- fvm flutter build macos --release -v` |
 
-- **Check hits** with `xcas stats --current-project` after a verbose build. `flutter run` supports hot reload and leaves no history.
+- **Check hits** with `xcas stats --current-project` after a native build. No `-v` is required. Dart hot reload alone creates no Xcode build.
 - **Monorepos** use automatic `melos.yaml` or Dart workspace discovery. From `apps/mobile`, preview an explicit root as shown below. Remove `--dry-run` to build.
 
 ```sh
