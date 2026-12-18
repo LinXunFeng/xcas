@@ -86,6 +86,9 @@ with open("calls", "a") as f:
 if "--enforce-lockfile" in sys.argv:
     assert sys.stdin.read() == ""
     print("private pub output")
+    noise = "x" * 200000
+    reason = "could not find package private in cache"
+    print(noise + reason if os.getenv("XCAS_LANG") == "zh" else reason + noise, file=sys.stderr)
     sys.exit(int(os.environ.get("FAIL_GET", "0")))
 if "run" in sys.argv:
     assert sys.stdin.readline() == "input\\n"
@@ -110,6 +113,11 @@ def run(prefix, args, *, dry=False, ide=False, **env):
                             capture_output=True, timeout=20, env={**os.environ, **env})
     assert result.returncode == (0 if dry else 17), result
     assert "private" not in result.stdout + result.stderr
+    if "FAIL_GET" in env:
+        reason = "pub get exited with code 65 (offline cache miss)" if env.get("XCAS_LANG") != "zh" else "pub get 退出码 65（离线缓存缺失）"
+        assert reason in result.stderr, result.stderr
+    else:
+        assert "offline cache miss" not in result.stderr
     if not dry:
         assert result.stdout == "original\n", result
     return [json.loads(line) for line in calls.read_text().splitlines()]
@@ -131,5 +139,6 @@ policy.unlink()
 assert run(["flutter"], build, FAIL_GET="65") == [get, build]
 assert lock.stat().st_mtime == 100 and config.stat().st_mtime == 101
 args = ["run", "--machine", "-d", "ios"]
+assert run([], args, ide=True, FAIL_GET="65", XCAS_LANG="zh") == [get, args]
 assert run([], args, ide=True) == [get, args]
 PY

@@ -42,22 +42,18 @@ final class PubPreflightTests: XCTestCase {
     let check = try XCTUnwrap(PubPreflight(directory: app))
     let original = try Data(contentsOf: config)
     XCTAssertTrue(check.stale)
-    XCTAssertTrue(check.repair { true })
+    try check.repair {}
     XCTAssertEqual(try Data(contentsOf: lock), Data("locked".utf8))
     XCTAssertEqual(try Data(contentsOf: config), original)
     let next = try XCTUnwrap(PubPreflight(directory: app))
     XCTAssertFalse(next.stale)
-    XCTAssertFalse(
-      next.repair {
-        XCTFail("unexpected get")
-        return true
-      })
+    try next.repair { XCTFail("unexpected get") }
   }
 
   func testStaleConfigOnlyAndOverrides() throws {
     try write(lock, "locked", age: 15)
     let check = try XCTUnwrap(PubPreflight(directory: app))
-    XCTAssertTrue(check.repair { true })
+    try check.repair {}
     let next = try XCTUnwrap(PubPreflight(directory: app))
     XCTAssertEqual(next.lockDate, check.lockDate)
     XCTAssertFalse(next.stale)
@@ -68,8 +64,10 @@ final class PubPreflightTests: XCTestCase {
   func testFailedValidationAndConcurrentEdit() throws {
     try write(app.appendingPathComponent("pubspec_overrides.yaml"), "", age: 5)
     let check = try XCTUnwrap(PubPreflight(directory: app))
-    XCTAssertFalse(check.repair { false })
-    XCTAssertFalse(
+    XCTAssertThrowsError(try check.repair { throw Failure.probeTimeout }) {
+      XCTAssertEqual(String(describing: $0), Failure.probeTimeout.description)
+    }
+    XCTAssertThrowsError(
       try check.repair {
         let manifest = self.app.appendingPathComponent("pubspec.yaml")
         let original = try manifest.resourceValues(forKeys: [.contentModificationDateKey])
@@ -77,8 +75,8 @@ final class PubPreflightTests: XCTestCase {
         try files.setAttributes(
           [.modificationDate: try XCTUnwrap(original.contentModificationDate)],
           ofItemAtPath: manifest.path)
-        return true
-      })
+      }
+    ) { XCTAssertTrue(String(describing: $0).contains("pubspec.yaml changed")) }
     let next = try XCTUnwrap(PubPreflight(directory: app))
     XCTAssertEqual(next.lockDate, check.lockDate)
     XCTAssertEqual(next.configDate, check.configDate)
@@ -100,24 +98,50 @@ final class PubPreflightTests: XCTestCase {
     try write(lock, "initial", age: 10)
     let check = try XCTUnwrap(PubPreflight(directory: ios))
     XCTAssertTrue(check.stale)
-    XCTAssertFalse(
+    XCTAssertThrowsError(
       try check.repair {
         try self.write(self.lock, "changed", age: 10)
-        return true
-      })
+      }
+    ) { XCTAssertTrue(String(describing: $0).contains("pubspec.lock changed")) }
     XCTAssertEqual(PubPreflight(directory: ios)?.configDate, check.configDate)
   }
 
   func testFutureDatesAndLinkedFiles() throws {
     try write(lock, "future", age: -60)
     let check = try XCTUnwrap(PubPreflight(directory: app))
-    XCTAssertFalse(
-      check.repair {
-        XCTFail("unexpected get")
-        return true
-      })
+    XCTAssertThrowsError(try check.repair { XCTFail("unexpected get") }) {
+      XCTAssertTrue(String(describing: $0).contains("pubspec.lock timestamp is in the future"))
+    }
     try files.removeItem(at: lock)
     try files.createSymbolicLink(at: lock, withDestinationURL: config)
     XCTAssertNil(PubPreflight(directory: app))
+  }
+
+  func testLinkedConfigIsNotTouched() throws {
+    try write(lock, "locked", age: 10)
+    try files.linkItem(at: config, to: root.appendingPathComponent("linked"))
+    let check = try XCTUnwrap(PubPreflight(directory: app))
+    XCTAssertThrowsError(try check.repair {}) {
+      XCTAssertTrue(
+        String(describing: $0).contains("package_config.json is not a regular file with one link"))
+    }
+    XCTAssertEqual(PubPreflight(directory: app)?.configDate, check.configDate)
+  }
+
+  func testPubProbeFailures() {
+    XCTAssertThrowsError(try validatePub(["/bin/sleep", "3"], timeout: 0.1)) {
+      XCTAssertTrue(String(describing: $0).contains("pub get timed out after 0.1s"))
+    }
+    XCTAssertThrowsError(try validatePub(["/bin/sh", "-c", "kill -TERM $$"], timeout: 2)) {
+      XCTAssertTrue(String(describing: $0).contains("signal 15"))
+    }
+    XCTAssertEqual(
+      pubFailure(status: 1, stderr: "private").description, "pub get exited with code 1")
+    XCTAssertTrue(
+      pubFailure(status: 1, stderr: "Unable to satisfy `pubspec.yaml` using `pubspec.lock`.")
+        .description.contains("needs updating"))
+    XCTAssertTrue(
+      pubFailure(status: 1, stderr: "version solving failed.").description.contains(
+        "version solving failed"))
   }
 }

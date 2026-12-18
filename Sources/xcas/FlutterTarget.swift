@@ -44,34 +44,64 @@ enum FlutterTarget: Equatable {
 }
 
 // Probes must not consume Flutter's machine input, print to the debug protocol or stall F5.
-func probe(_ command: [String], timeout: TimeInterval, discardOutput: Bool = false) throws -> String
+func probe(_ command: [String], timeout: TimeInterval) throws -> String {
+  guard let (task, output) = try runProbe(command, timeout: timeout, stderr: false) else {
+    throw Failure.probeTimeout
+  }
+  guard task.terminationStatus == 0 else { throw Failure.probeFailed(command[0]) }
+  return output
+}
+
+func runProbe(_ command: [String], timeout: TimeInterval, stderr: Bool) throws -> (Process, String)?
 {
   let task = Process()
   task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
   task.arguments = command
   task.standardInput = FileHandle.nullDevice
-  task.standardError = FileHandle.nullDevice
   let output = Pipe()
-  task.standardOutput = discardOutput ? FileHandle.nullDevice : output
+  task.standardError = stderr ? output : FileHandle.nullDevice
+  task.standardOutput = stderr ? FileHandle.nullDevice : output
+  let fd = output.fileHandleForReading.fileDescriptor
+  guard fcntl(fd, F_SETFL, O_NONBLOCK) == 0 else { throw Failure.probeOutput }
   let done = DispatchSemaphore(value: 0)
   task.terminationHandler = { _ in done.signal() }
   try task.run()
-  guard done.wait(timeout: .now() + timeout) == .success else {
-    if task.isRunning {
-      let pid = task.processIdentifier
-      // Flutter and FVM may have started another process to run Pub.
-      kill(getpgid(pid) == pid ? -pid : pid, SIGKILL)
+  let deadline = DispatchTime.now() + timeout
+  // Drain noisy probes without waiting for EOF from a daemon inheriting the pipe.
+  let outputLimit = 65536
+  var data = Data()
+  var tail = Data()
+  var buffer = [UInt8](repeating: 0, count: 16384)
+  func drain() -> Int {
+    let count = read(fd, &buffer, buffer.count)
+    guard count > 0 else { return 0 }
+    let kept = min(count, outputLimit - data.count)
+    data.append(contentsOf: buffer.prefix(kept))
+    if stderr && kept < count {
+      tail.append(contentsOf: buffer[kept..<count])
+      if tail.count > outputLimit { tail.removeFirst(tail.count - outputLimit) }
     }
-    throw Failure.probeTimeout
+    return count
   }
-  guard task.terminationStatus == 0 else { throw Failure.probeFailed(command[0]) }
-  if discardOutput { return "" }
-  let handle = output.fileHandleForReading
-  // A daemon started by a probe may retain a copy of the output descriptor.
-  guard fcntl(handle.fileDescriptor, F_SETFL, O_NONBLOCK) == 0 else {
-    throw Failure.probeOutput
+  while DispatchTime.now() < deadline && task.isRunning {
+    if drain() == 0, done.wait(timeout: min(deadline, .now() + .milliseconds(10))) == .success {
+      break
+    }
   }
-  return String(decoding: try handle.read(upToCount: 65536) ?? Data(), as: UTF8.self)
+  if task.isRunning {
+    let pid = task.processIdentifier
+    // Flutter and FVM may have started another process to run Pub.
+    kill(getpgid(pid) == pid ? -pid : pid, SIGKILL)
+    return nil
+  }
+  var remaining = outputLimit
+  while remaining > 0 {
+    let count = drain()
+    if count == 0 { break }
+    remaining -= count
+  }
+  data.append(tail)
+  return (task, String(decoding: data, as: UTF8.self))
 }
 
 extension Invocation {
