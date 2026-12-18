@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import XcasCore
 
-let cliVersion = "0.1.0"
+let cliVersion = "0.2.0"
 
 let help = """
   Usage: xcas exec [--root DIR] [--ci] [--diagnostics] [--dry-run] -- COMMAND ...
