@@ -2,13 +2,26 @@
 
 [English](README.md) · [设计约定](docs/design.md) · [术语表](GLOSSARY.md)
 
-xcas 让同一台 Mac 上的不同工作目录和 CI 任务共享 Xcode 编译缓存。Xcode 可复用部分 Swift 和 C 系列语言的编译结果。Dart AOT、链接和签名仍按需执行。
+xcas 在同一台 Mac 上共享 Xcode 编译缓存，减少本地开发和 CI 构建中的重复编译。
 
-## 为什么用 xcas
+- **日常开发** · 切回分支、清理构建目录或删除 DerivedData 后，重新构建时仍可复用缓存中的编译结果。
+- **新建 Git worktree** · 即使有独立的 DerivedData，首次构建也能复用其他 worktree 的编译结果。
 
-- **减少重复编译**。切换分支、换工作目录或重新跑 CI 时，如果 Xcode 版本和编译输入匹配，Xcode 可直接复用已有结果。每个任务仍使用独立的 DerivedData。
-- **沿用现有构建命令**。在 `xcodebuild`、Flutter 或 FVM 命令前加 `xcas exec --` 即可试用，无需修改项目配置。
-- **验证实际收益**。用 `xcas stats` 查看耗时和已报告的缓存命中，用 [benchmark](docs/usage/cli-zh.md#基准测试) 对比同一构建的耗时。命中率不能直接换算成节省的时间。
+## 构建加速实测
+
+| 项目 | 优化方式 | 新 worktree 首次构建 | 耗时减少 |
+| --- | --- | ---: | ---: |
+| Flutter iOS · 大型应用 | 复用缓存后再开启 [Pub 预检](docs/usage/cli-zh.md#pub-预检) | 10 分 33 秒 → 4 分 7 秒 | **60.9%** |
+
+<details open>
+<summary>测试条件与更多数据</summary>
+
+- **Flutter** · iOS 真机无签名 Debug 构建。两次均复用 Xcode 缓存，从 `--no-pub` 改为默认预检后，完整构建从 632.79 秒降至 247.25 秒，其中 Flutter 脚本从 469.72 秒降至 94.70 秒。两次为不同代码版本的单次实测，计时不含预检。
+- **仅测缓存复用** · 同一提交下，Flutter 完整构建（`--no-pub`）耗时减少 4.5%，单独构建 CocoaPods 依赖减少 37.9%。
+
+测试环境为 Apple M1 Max、macOS 26.6、Xcode 27.1 和 Flutter 3.44.9。
+
+</details>
 
 ## 安装
 

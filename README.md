@@ -2,13 +2,26 @@
 
 [简体中文](README-zh.md) · [Design](docs/design.md) · [Glossary](GLOSSARY.md)
 
-xcas shares Xcode’s compilation cache across checkouts and CI jobs on one Mac. Xcode can reuse eligible Swift and C-family compilation results. Dart AOT, linking and signing still run when needed.
+xcas shares Xcode’s compilation cache on one Mac to reduce redundant compilation in local development and CI.
 
-## Why use xcas?
+- **Everyday development** · Reuse cached compilation results when you switch back to a branch, clean the build folder, or delete DerivedData and rebuild.
+- **New Git worktrees** · The first build can reuse results from another worktree, even with separate DerivedData.
 
-- **Compile less on repeat builds.** After a branch switch, fresh checkout or CI retry, Xcode can reuse results when the Xcode build and compiler inputs match. Each job keeps its own DerivedData.
-- **Keep your build commands.** Prefix an existing `xcodebuild`, Flutter or FVM command with `xcas exec --` to try caching without editing project files.
-- **Measure the benefit.** See durations and reported cache hits with `xcas stats`. Use [benchmark](docs/usage/cli.md#benchmark) to compare elapsed times for the same build. Hit rate alone cannot tell you how much time you saved.
+## Build benchmarks
+
+| Project | Optimization | First build in a new worktree | Time saved |
+| --- | --- | ---: | ---: |
+| Flutter iOS · Large app | Enable [Pub preflight](docs/usage/cli.md#pub-preflight) with a shared cache | 10 min 33 s → 4 min 7 s | **60.9%** |
+
+<details>
+<summary>Test conditions and additional results</summary>
+
+- **Flutter** · Unsigned Debug builds for iOS devices. Both runs reused Xcode’s cache. Switching from `--no-pub` to default preflight reduced full build time from 632.79 s to 247.25 s, including a drop from 469.72 s to 94.70 s in the Flutter script. These single runs used different app revisions and exclude preflight time.
+- **Cache reuse alone** · At the same commit, the full Flutter build (`--no-pub`) took 4.5% less time. Building CocoaPods dependencies alone took 37.9% less time.
+
+Tested on an Apple M1 Max with macOS 26.6, Xcode 27.1 and Flutter 3.44.9.
+
+</details>
 
 ## Install
 
