@@ -16,7 +16,8 @@ let help = """
          xcas cache [--json] size | clean [--build ID] [--yes] | prune [--yes]
          xcas benchmark [--json] [--ci] -- COMMAND ...
 
-  Nearest .xcas.json: enabled, root, ci, diagnostics. CLI overrides project defaults.
+  Nearest .xcas.json: enabled, root, ci, diagnostics, pubPreflight. CLI overrides project defaults.
+  Flutter Pub preflight checks stale timestamps. --no-pub and dry runs only report them.
   Cache-aware commands: xcodebuild, flutter, fvm flutter, fvm spawn VERSION
   Other commands pass through unchanged. IDE: XCAS_PASSTHROUGH=COMMAND xcas [ARGS ...]
   --ci disables indexing. --diagnostics requests compiler cache remarks.
@@ -204,7 +205,7 @@ func execute(_ input: [String], passthrough target: String?, report: Report) thr
       try report.send(project)
     } else {
       print(
-        "Config: \(project.configPath ?? "defaults")\nMapping root: \(project.root)\nEnabled: \(project.enabled)\nCI: \(project.ci)\nDiagnostics: \(project.diagnostics)"
+        "Config: \(project.configPath ?? "defaults")\nMapping root: \(project.root)\nEnabled: \(project.enabled)\nCI: \(project.ci)\nDiagnostics: \(project.diagnostics)\nPub preflight: \(project.pubPreflight)"
       )
     }
   case .doctor, .status:
@@ -289,8 +290,11 @@ func execute(_ input: [String], passthrough target: String?, report: Report) thr
     let (_, store, settings) = try buildContext(
       project, executable: invocation.native ? invocation.command[0] : nil)
     if options.operation == .benchmark {
-      return try benchmark(invocation, settings, store, dry: options.dry, report: report)
+      return try benchmark(
+        invocation, settings, store, dry: options.dry, report: report,
+        pubPreflight: project.pubPreflight)
     }
+    invocation.checkPub(enabled: project.pubPreflight, dryRun: options.dry)
     let (args, child) = invocation.configured(settings, env: environment)
     if options.dry {
       for key in settings.keys.sorted() {

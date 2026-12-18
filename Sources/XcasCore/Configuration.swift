@@ -121,6 +121,7 @@ public struct Project: Encodable {
   public let enabled: Bool
   public let ci: Bool
   public let diagnostics: Bool
+  public let pubPreflight: Bool
   public let projectID: String
 
   private struct Policy: Decodable {
@@ -128,6 +129,7 @@ public struct Project: Encodable {
     var root: String?
     var ci: Bool?
     var diagnostics: Bool?
+    var pubPreflight: Bool?
   }
 
   public init(
@@ -144,7 +146,7 @@ public struct Project: Encodable {
         let data = try Data(contentsOf: file)
         do {
           guard let fields = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-            Set(fields.keys).isSubset(of: ["root", "ci", "enabled", "diagnostics"]),
+            Set(fields.keys).isSubset(of: ["root", "ci", "enabled", "diagnostics", "pubPreflight"]),
             !fields.values.contains(where: { $0 is NSNull })
           else { throw Failure("Invalid fields") }
           policy = try JSONDecoder().decode(Policy.self, from: data)
@@ -159,6 +161,7 @@ public struct Project: Encodable {
     enabled = policy.enabled ?? true
     self.ci = ci ?? policy.ci ?? false
     self.diagnostics = diagnostics ?? policy.diagnostics ?? false
+    pubPreflight = policy.pubPreflight ?? true
     let explicit =
       override
       ?? policy.root.map { URL(fileURLWithPath: $0, relativeTo: folder).standardizedFileURL.path }

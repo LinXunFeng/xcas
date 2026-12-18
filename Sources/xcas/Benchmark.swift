@@ -66,11 +66,12 @@ private struct BenchmarkReport: Encodable {
 
 func benchmark(
   _ invocation: Invocation, _ settings: Environment, _ store: Store, dry: Bool,
-  report: Report
+  report: Report, pubPreflight: Bool = true
 ) throws
   -> Int32
 {
   try validateBenchmark(invocation, env: environment)
+  invocation.checkPub(enabled: pubPreflight, dryRun: dry)
   let directory = files.temporaryDirectory.appendingPathComponent("xcas-\(UUID().uuidString)")
   let intermediates = directory.appendingPathComponent("DerivedData")
   let cache = directory.appendingPathComponent("CAS")

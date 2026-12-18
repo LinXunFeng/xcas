@@ -25,8 +25,16 @@ xcas exec -- react-native run-ios
 可以在项目中添加 `.xcas.json`。从启动目录向上查找，只读取最近一份。相对 `root` 以配置文件所在目录为基准，必须包含启动目录。命令行选项优先，其次是文件配置，最后自动推断。将 `enabled` 设为 false 会直接透传构建，保留原环境变量，停止导出设置并禁用 init 和 benchmark。未知字段会报错，交互式 Flutter 启动会回退到直接运行。
 
 ```json
-{"enabled": true, "root": ".", "ci": false, "diagnostics": false}
+{"enabled": true, "root": ".", "ci": false, "diagnostics": false, "pubPreflight": true}
 ```
+
+## Pub 预检
+
+新检出的包可能导致 Flutter 在转换资源时反复解析依赖。通过 xcas 执行 Apple 平台的 Flutter 构建或启动时，默认检查应用及其 Pub 工作区。Flutter 基准测试在三轮构建前检查一次。支持 Flutter、FVM 和 VS Code 包装入口。Android Studio 仅注入环境变量，启动时不执行 xcas。
+
+如果 `pubspec.yaml` 或 `pubspec_overrides.yaml` 比 `pubspec.lock` 新，或锁文件比 `.dart_tool/package_config.json` 新，xcas 会用当前选定的 SDK 执行 `flutter pub get --offline --enforce-lockfile`。Pub 可能重新生成项目元数据。验证成功且输入未变时，xcas 只更新仍然过期的时间戳。验证失败时，原命令仍按自身的依赖策略执行。
+
+元数据正常或缺失时不会额外运行 Pub。用 `xcas exec --dry-run -- flutter build ios` 可在标准错误中查看提示。预览和 `--no-pub` 只检测，不修复。设置 `"pubPreflight": false` 可关闭检查。构建耗时不含预检。
 
 ## 构建报告
 

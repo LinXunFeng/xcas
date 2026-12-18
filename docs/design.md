@@ -31,3 +31,9 @@
 - VS Code runs the current xcas executable with the debugger's Flutter SDK. Android Studio starts Flutter with the current project's Xcode settings and the default entry point `lib/main.dart`.
 - Preserve existing launch configurations, comments and custom arguments. Check both destinations for conflicts before writing. Refuse to replace user files or modified generated content. Keep generated paths local.
 - `xcas flutter rollback` removes only managed content, even without Xcode or when caching is disabled. Leave unrelated settings intact. Keep native `xcas init` and `xcas rollback` independent.
+
+## Pub preflight
+
+- Check the current Flutter app and its Pub workspace before cache-enabled Apple builds and runs, including FVM and wrapped IDE launches. Check once before a Flutter benchmark. Do not run Pub for healthy or missing metadata, disabled projects, unrelated commands or explicit opt-outs.
+- Detect manifests or overrides newer than the lockfile and a lockfile newer than the Pub-generated package configuration. Preview and `--no-pub` only report the risk. Set `pubPreflight` to false in project policy to skip the check.
+- Use the same Flutter executable or FVM selector for one offline, locked dependency check. Only correct stale timestamps after success with unchanged inputs. Preserve the original invocation, stdin, stdout protocol and exit status if verification fails. Keep dependency details out of diagnostics and history.

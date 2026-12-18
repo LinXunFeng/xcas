@@ -44,22 +44,28 @@ enum FlutterTarget: Equatable {
 }
 
 // Probes must not consume Flutter's machine input, print to the debug protocol or stall F5.
-func probe(_ command: [String], timeout: TimeInterval) throws -> String {
+func probe(_ command: [String], timeout: TimeInterval, discardOutput: Bool = false) throws -> String
+{
   let task = Process()
   task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
   task.arguments = command
   task.standardInput = FileHandle.nullDevice
   task.standardError = FileHandle.nullDevice
   let output = Pipe()
-  task.standardOutput = output
+  task.standardOutput = discardOutput ? FileHandle.nullDevice : output
   let done = DispatchSemaphore(value: 0)
   task.terminationHandler = { _ in done.signal() }
   try task.run()
   guard done.wait(timeout: .now() + timeout) == .success else {
-    if task.isRunning { kill(task.processIdentifier, SIGKILL) }
-    throw Failure("Device or toolchain probe timed out")
+    if task.isRunning {
+      let pid = task.processIdentifier
+      // Flutter and FVM may have started another process to run Pub.
+      kill(getpgid(pid) == pid ? -pid : pid, SIGKILL)
+    }
+    throw Failure("Probe timed out")
   }
   guard task.terminationStatus == 0 else { throw Failure("\(command[0]) probe failed") }
+  if discardOutput { return "" }
   let handle = output.fileHandleForReading
   // A daemon started by a probe may retain a copy of the output descriptor.
   guard fcntl(handle.fileDescriptor, F_SETFL, O_NONBLOCK) == 0 else {
@@ -115,6 +121,7 @@ func launchFlutter(_ invocation: Invocation, options: Options) throws -> Never {
     let (args, child) = invocation.configured(settings, env: environment)
     return try store.withLock(exclusive: false, inherit: true) {
       try store.prepare()
+      invocation.checkPub(enabled: project.pubPreflight, dryRun: false)
       prepared = true
       try replaceProcess(args, env: child)
     }

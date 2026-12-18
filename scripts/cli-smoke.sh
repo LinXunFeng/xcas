@@ -58,3 +58,77 @@ test -d "$FLUTTER_XCODE_COMPILATION_CACHE_CAS_PATH"
 test -d "$FLUTTER_XCODE_COMPILATION_CACHE_CAS_PATH"
 "$bin" cache clean --yes
 test ! -d "$FLUTTER_XCODE_COMPILATION_CACHE_CAS_PATH"
+
+# Check the actual child arguments, interactive input and exit status across wrappers.
+python3 - "$bin" <<'PY'
+import json, os, subprocess, sys
+from pathlib import Path
+
+root = Path.cwd()
+app = root / "pub app"
+tool = app / ".dart_tool"
+tool.mkdir(parents=True)
+manifest, lock = app / "pubspec.yaml", app / "pubspec.lock"
+config = tool / "package_config.json"
+manifest.write_text("name: app\n")
+lock.write_text("locked")
+config.write_text(json.dumps({"configVersion": 2, "generator": "pub",
+                              "packages": [{"name": "app", "rootUri": "../"}]}))
+(tool / "package_graph.json").write_text('{"roots":["app"]}')
+calls = app / "calls"
+for name in ["flutter", "fvm"]:
+    path = app / name
+    path.write_text("#!" + sys.executable + """
+import json, os, sys
+with open("calls", "a") as f:
+    print(json.dumps(sys.argv[1:]), file=f)
+if "--enforce-lockfile" in sys.argv:
+    assert sys.stdin.read() == ""
+    print("private pub output")
+    sys.exit(int(os.environ.get("FAIL_GET", "0")))
+if "run" in sys.argv:
+    assert sys.stdin.readline() == "input\\n"
+print("original")
+sys.exit(17)
+""")
+    path.chmod(0o755)
+
+def stale():
+    os.utime(lock, (100, 100))
+    os.utime(config, (101, 101))
+    os.utime(manifest, (102, 102))
+
+def run(prefix, args, *, dry=False, ide=False, **env):
+    calls.write_text("")
+    command = [sys.argv[1]]
+    if ide:
+        env["XCAS_PASSTHROUGH"] = str(app / "flutter")
+    else:
+        command += ["exec"] + (["--dry-run"] if dry else []) + ["--", str(app / prefix[0]), *prefix[1:]]
+    result = subprocess.run(command + args, cwd=app, input="input\n", text=True,
+                            capture_output=True, timeout=20, env={**os.environ, **env})
+    assert result.returncode == (0 if dry else 17), result
+    assert "private" not in result.stdout + result.stderr
+    if not dry:
+        assert result.stdout == "original\n", result
+    return [json.loads(line) for line in calls.read_text().splitlines()]
+
+build = ["build", "ios"]
+get = ["pub", "get", "--offline", "--enforce-lockfile"]
+for prefix in [["flutter"], ["fvm", "flutter"], ["fvm", "spawn", "3.44.9"]]:
+    stale()
+    assert run(prefix, build) == [prefix[1:] + get, prefix[1:] + build]
+    assert run(prefix, build) == [prefix[1:] + build]
+stale()
+for args in [build + ["--no-pub"], ["run", "-d", "android"], ["build", "web"], ["pub", "get"]]:
+    assert run(["flutter"], args) == [args]
+assert run(["flutter"], build, dry=True) == []
+policy = app / ".xcas.json"
+policy.write_text('{"pubPreflight":false}')
+assert run(["flutter"], build) == [build]
+policy.unlink()
+assert run(["flutter"], build, FAIL_GET="65") == [get, build]
+assert lock.stat().st_mtime == 100 and config.stat().st_mtime == 101
+args = ["run", "--machine", "-d", "ios"]
+assert run([], args, ide=True) == [get, args]
+PY
