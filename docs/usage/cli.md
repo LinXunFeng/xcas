@@ -39,13 +39,7 @@ Place an optional `.xcas.json` in the project. The nearest file wins. A relative
 {"enabled": true, "root": ".", "ci": false, "diagnostics": false, "pubPreflight": true}
 ```
 
-## Pub preflight
-
-When you run an Apple build or `flutter run` through xcas, a newly checked-out package can trigger repeated dependency resolution during asset conversion. By default xcas checks the app and its Pub workspace before launch. It also checks once before a Flutter benchmark. This works with Flutter, FVM and the VS Code wrapper. Android Studio’s environment-only configuration does not run xcas at launch.
-
-If a manifest or override is newer than `pubspec.lock`, or the lockfile is newer than `.dart_tool/package_config.json`, xcas runs `flutter pub get --offline --enforce-lockfile` with the selected SDK. Pub may regenerate project metadata. After successful validation with unchanged inputs, xcas advances only the stale timestamps. If validation fails, the original command still runs with its normal dependency policy.
-
-Healthy or missing metadata requires no extra Pub command. Run `xcas exec --dry-run -- flutter build ios` to check for a warning on stderr. Previews and `--no-pub` never initiate a repair. Set `"pubPreflight": false` to disable the check. Build timings exclude preflight.
+Flutter [Pub preflight](flutter.md#pub-preflight) is enabled by default. Set `"pubPreflight": false` to disable it.
 
 ## Build reports
 

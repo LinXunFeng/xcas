@@ -11,7 +11,7 @@ xcas shares Xcode’s compilation cache on one Mac to reduce redundant compilati
 
 | Project | Optimization | First build in a new worktree | Time saved |
 | --- | --- | ---: | ---: |
-| Flutter iOS · Large app | Enable [Pub preflight](docs/usage/cli.md#pub-preflight) with a shared cache | 10 min 33 s → 4 min 7 s | **60.9%** |
+| Flutter iOS · Large app | Enable [Pub preflight](docs/usage/flutter.md#pub-preflight) with a shared cache | 10 min 33 s → 4 min 7 s | **60.9%** |
 
 <details>
 <summary>Test conditions and additional results</summary>

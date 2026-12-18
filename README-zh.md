@@ -11,7 +11,7 @@ xcas 在同一台 Mac 上共享 Xcode 编译缓存，减少本地开发和 CI �
 
 | 项目 | 优化方式 | 新 worktree 首次构建 | 耗时减少 |
 | --- | --- | ---: | ---: |
-| Flutter iOS · 大型应用 | 复用缓存后再开启 [Pub 预检](docs/usage/cli-zh.md#pub-预检) | 10 分 33 秒 → 4 分 7 秒 | **60.9%** |
+| Flutter iOS · 大型应用 | 复用缓存后再开启 [Pub 预检](docs/usage/flutter-zh.md#pub-预检) | 10 分 33 秒 → 4 分 7 秒 | **60.9%** |
 
 <details open>
 <summary>测试条件与更多数据</summary>
