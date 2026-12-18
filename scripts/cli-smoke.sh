@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+export XCAS_LANG=en
 bin="${XCAS_BIN:-$PWD/.build/debug/xcas}"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

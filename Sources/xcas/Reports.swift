@@ -41,7 +41,7 @@ struct Report {
     if json {
       try? write(Envelope<String>(command: command, data: nil, error: String(describing: error)))
     } else {
-      log(String(describing: error))
+      log(Language.current.message(error))
     }
   }
 }
@@ -54,9 +54,14 @@ struct CacheReport: Encodable {
   func display() {
     for entry in entries {
       if let bytes = entry.bytes {
-        print("\(ByteCountFormatter.string(fromByteCount:bytes,countStyle:.binary))\t\(entry.path)")
+        let locale = Locale(identifier: Language.current.text("en_US", "zh_CN"))
+        let size = bytes.formatted(.byteCount(style: .binary, spellsOutZero: false).locale(locale))
+        print("\(size)\t\(entry.path)")
       } else {
-        print("\(confirmed ? "Removing" : "Would remove") \(entry.path)")
+        let action = confirmed
+          ? Language.current.text("Removing", "正在删除")
+          : Language.current.text("Would remove", "将删除")
+        print("\(action) \(entry.path)")
       }
     }
   }

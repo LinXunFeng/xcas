@@ -6,16 +6,18 @@ func log(_ text: String) {
 }
 
 extension Metrics {
-  var description: String {
-    guard let hitRate else { return "cache n/a" }
-    return "cache \(hits)/\(total) (" + String(format: "%.1f%%)", 100 * hitRate)
+  func description(in language: Language) -> String {
+    guard let hitRate else { return language.text("cache n/a", "无缓存命中数据") }
+    return language.text("cache", "缓存命中") + " \(hits)/\(total) ("
+      + String(format: "%.1f%%)", 100 * hitRate)
   }
 }
 
 extension Record {
   var summary: String {
-    "\(date.ISO8601Format()) \(build) exit \(status) " + String(format: "%.2fs", seconds)
-      + " \(metrics.description)"
+    "\(date.ISO8601Format()) \(build) \(Language.current.text("exit", "退出码")) \(status) "
+      + String(format: "%.2fs", seconds)
+      + " \(metrics.description(in: .current))"
   }
 }
 
@@ -90,7 +92,7 @@ func run(
 // Preserve the terminal and signal behavior when forwarding commands.
 func replaceProcess(_ originalCommand: [String], env: Environment) throws -> Never {
   for (key, value) in env where environment[key] != value {
-    guard setenv(key, value, 1) == 0 else { throw Failure("Cannot set \(key)") }
+    guard setenv(key, value, 1) == 0 else { throw Failure.setVariable(key) }
   }
   // The forwarded arguments are the original argv suffix. Re-encoding them would
   // replace non-UTF-8 bytes. Only IDE launches substitute the executable at argv[0].
@@ -98,10 +100,13 @@ func replaceProcess(_ originalCommand: [String], env: Environment) throws -> Nev
   let argv = CommandLine.unsafeArgv.advanced(by: offset)
   if offset == 0 {
     guard let executable = strdup(originalCommand[0]) else {
-      throw Failure("Cannot allocate executable name")
+      throw Failure.allocateExecutable
     }
     argv[0] = executable
   }
   execvp(argv[0]!, argv)
-  throw Failure("Cannot run \(originalCommand[0]): \(String(cString: strerror(errno)))")
+  let code = errno
+  throw Failure(
+    "Cannot run \(originalCommand[0]): \(String(cString: strerror(code)))",
+    "无法运行 \(originalCommand[0])：\(Failure.chineseReason(code))")
 }

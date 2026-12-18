@@ -11,10 +11,7 @@ enum FlutterSetup {
     case ["init", "--vscode"]: self = .vscode
     case ["init", "--android-studio"]: self = .androidStudio
     case ["rollback"]: self = .rollback
-    default: throw Failure("Expected xcas flutter init [--vscode | --android-studio] or rollback")
-    }
-    if self != .rollback && !files.fileExists(atPath: "pubspec.yaml") {
-      throw Failure("Run xcas flutter init in the Flutter app directory containing pubspec.yaml")
+    default: throw Failure.flutterUsage
     }
   }
 
@@ -28,7 +25,7 @@ enum FlutterSetup {
           let attributes = try files.attributesOfItem(atPath: url.path)
           guard attributes[.type] as? FileAttributeType == type else {
             if self == .rollback { return }
-            throw Failure("Unexpected file type at \(url.path)")
+            throw Failure.fileType(url)
           }
         } catch CocoaError.fileReadNoSuchFile {
           break
@@ -53,9 +50,12 @@ enum FlutterSetup {
       } else {
         try files.removeItem(at: file)
       }
-      print("\(new == nil ? "Removed" : "Updated") \(file.path)")
+      let action = new == nil
+        ? Language.current.text("Removed", "已移除")
+        : Language.current.text("Updated", "已更新")
+      print("\(action) \(file.path)")
     }
-    if edits.isEmpty { print("No changes") }
+    if edits.isEmpty { print(Language.current.text("No changes", "无变更")) }
   }
 
   private func digest(_ text: String) -> String {
@@ -76,7 +76,7 @@ enum FlutterSetup {
       let url = cwd.appendingPathComponent(path)
       let document = try XMLDocument(contentsOf: url, options: .nodeLoadExternalEntitiesNever)
       if try !document.nodes(forXPath: query).isEmpty {
-        throw Failure("Flutter (xcas) already exists in \(path)")
+        throw Failure.existingLaunch(path)
       }
     }
   }
@@ -86,17 +86,17 @@ enum FlutterSetup {
     if let old {
       guard old.hasPrefix(marker) else {
         if self == .rollback { return old }
-        throw Failure("Existing .run/Flutter_xcas.run.xml belongs to the user")
+        throw Failure.userStudioConfig
       }
       guard let newline = old.firstIndex(of: "\n"),
         old[..<newline] == marker + digest(String(old[old.index(after: newline)...])) + " -->"
-      else { throw Failure("Refusing to overwrite modified .run/Flutter_xcas.run.xml") }
+      else { throw Failure.modifiedStudioConfig }
     }
     if self == .rollback { return nil }
     try checkStudioNames()
     let entries = try variables.sorted { $0.key < $1.key }.map { key, value in
       guard !value.unicodeScalars.contains(where: { $0.value < 32 }) else {
-        throw Failure("Unsupported control character in \(key)")
+        throw Failure.controlCharacter(key)
       }
       let entry = XMLElement(name: "entry")
       entry.addAttribute(XMLNode.attribute(withName: "key", stringValue: key) as! XMLNode)
@@ -130,21 +130,21 @@ extension FlutterSetup {
       let rest = text[begin.upperBound...]
       guard let line = rest.firstIndex(of: "\n"), let finish = rest.range(of: end),
         line < finish.lowerBound, !rest.contains(start)
-      else { throw Failure("Invalid xcas markers in .vscode/launch.json") }
+      else { throw Failure.invalidMarkers }
       let header = rest[..<line]
       created = header.hasPrefix("new ")
       let body = String(text[line..<finish.lowerBound])
       let prefix = created ? "new " : ""
       guard header == prefix + digest(prefix + body) else {
-        throw Failure("Refusing to overwrite modified Flutter (xcas) launch settings")
+        throw Failure.modifiedLaunch
       }
       text.removeSubrange(begin.lowerBound..<finish.upperBound)
     } else if text.contains("// xcas:begin") || text.contains("// xcas:end") {
-      throw Failure("Modified xcas markers in .vscode/launch.json")
+      throw Failure.modifiedMarkers
     } else if self == .rollback {
       return old
     }
-    let invalid = Failure("Cannot safely edit .vscode/launch.json")
+    let invalid = Failure.unsafeLaunch
     guard
       let root = try? JSONSerialization.jsonObject(with: Data(text.utf8), options: .json5Allowed)
         as? [String: Any], !text.contains("// xcas:end")
@@ -155,9 +155,9 @@ extension FlutterSetup {
     guard let launches = configurations as? [[String: Any]] else { throw invalid }
     let name = "Flutter (xcas)"
     guard !launches.contains(where: { $0["name"] as? String == name }) else {
-      throw Failure("A user launch configuration named Flutter (xcas) already exists")
+      throw Failure.userLaunch
     }
-    guard let executable = Bundle.main.executableURL else { throw Failure("Cannot locate xcas") }
+    guard let executable = Bundle.main.executableURL else { throw Failure.missingBinary }
     let launch: [String: Any] = [
       "name": name, "type": "dart", "request": "launch", "customTool": executable.path,
       "env": ["XCAS_PASSTHROUGH": "flutter"],
@@ -205,6 +205,6 @@ extension FlutterSetup {
         if depth == 1 && token.first == "\"" { key = String(token) }
       }
     }
-    throw Failure("Cannot locate configurations in .vscode/launch.json")
+    throw Failure.missingConfigurations
   }
 }

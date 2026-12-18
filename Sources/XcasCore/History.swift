@@ -70,7 +70,7 @@ public struct History: Encodable {
   public let hitRate: Double?
 
   public init(base: URL, limit: Int = 20, build: String? = nil, projectID: String? = nil) throws {
-    guard limit >= 0 else { throw Failure("History limit cannot be negative") }
+    guard limit >= 0 else { throw Failure.negativeLimit }
     let directory = base.appendingPathComponent("history")
     let entries =
       files.fileExists(atPath: directory.path)

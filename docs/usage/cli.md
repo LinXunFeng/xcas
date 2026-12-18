@@ -2,6 +2,17 @@
 
 [简体中文](cli-zh.md) · [Usage guides](README.md)
 
+## Output language
+
+xcas uses Simplified Chinese when the first preferred language in macOS is Chinese and English otherwise. Set `XCAS_LANG=zh` or `XCAS_LANG=en` to override it. Other values follow the system preference.
+
+```sh
+XCAS_LANG=zh xcas -h
+XCAS_LANG=en xcas stats
+```
+
+This changes help, diagnostics and human-readable reports. Child output, shell exports, generated settings and JSON (including error messages) stay unchanged. Use `--json` for scripts or pin `XCAS_LANG=en` when matching English text.
+
 ## Build
 
 Place xcas options before `--` and the executable and its arguments after it. Generic tools such as `react-native` pass through without Xcode discovery or cache injection. An IDE can set `XCAS_PASSTHROUGH` to one executable name on `PATH` or a path. Scope it to that launch and supply arguments separately.

@@ -2,6 +2,17 @@
 
 [English](cli.md) · [使用指南](README-zh.md)
 
+## 输出语言
+
+macOS 首选语言为中文时，xcas 显示简体中文，其他语言显示英文。可用 `XCAS_LANG=zh` 或 `XCAS_LANG=en` 指定语言。其他值跟随系统。
+
+```sh
+XCAS_LANG=zh xcas -h
+XCAS_LANG=en xcas stats
+```
+
+语言设置只影响帮助、提示、报错和供人阅读的报告。子命令输出、Shell 导出、生成的配置和 JSON（含错误消息）保持不变。脚本优先使用 `--json`，需要匹配英文提示时可指定 `XCAS_LANG=en`。
+
 ## 构建
 
 把 xcas 选项放在 `--` 前，后面接可执行文件和参数。一般工具（如 `react-native`）直接透传，不探测 Xcode，也不自动加速原生构建。IDE 也可用 `XCAS_PASSTHROUGH` 指定 `PATH` 中的命令名或可执行文件路径。仅在本次启动中设置，值不含参数。

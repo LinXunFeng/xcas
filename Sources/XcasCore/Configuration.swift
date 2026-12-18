@@ -3,10 +3,6 @@ import Foundation
 
 public typealias Environment = [String: String]
 package let files = FileManager.default
-package struct Failure: Error, CustomStringConvertible {
-  package let description: String
-  package init(_ message: String) { description = message }
-}
 
 public struct Toolchain: Encodable {
   public let version: String
@@ -23,7 +19,7 @@ public struct Toolchain: Encodable {
       let number = Int(words[1].prefix(while: \.isNumber)),
       Self.validBuildID(String(words[4]))
     else {
-      throw Failure("Cannot identify Xcode. Select a full Xcode installation with DEVELOPER_DIR.")
+      throw Failure.unrecognizedXcode
     }
     version = String(words[1])
     build = String(words[4])
@@ -40,7 +36,7 @@ public struct Toolchain: Encodable {
     try task.run()
     let data = pipe.fileHandleForReading.readDataToEndOfFile()
     task.waitUntilExit()
-    guard task.terminationStatus == 0 else { throw Failure("xcodebuild -version failed") }
+    guard task.terminationStatus == 0 else { throw Failure.xcodeVersion }
     return try Toolchain(String(decoding: data, as: UTF8.self))
   }
 }
@@ -60,7 +56,7 @@ package func mappingRoot(
   if let explicit {
     if let url = containing(explicit) { return url }
     if requireValidRoot {
-      throw Failure("Mapping root must contain the working directory and cannot be /")
+      throw Failure.invalidRoot
     }
   }
   if let workspace = env["WORKSPACE"], let url = containing(workspace) { return url }
@@ -86,7 +82,7 @@ package func buildSettings(toolchain: Toolchain, root: URL, cache: URL, ci: Bool
   -> Environment
 {
   guard toolchain.major >= 26 else {
-    throw Failure("Compilation caching requires Xcode 26 or later")
+    throw Failure.unsupportedXcode
   }
   var settings = [
     "COMPILATION_CACHE_ENABLE_CACHING": "YES",
@@ -100,7 +96,7 @@ package func buildSettings(toolchain: Toolchain, root: URL, cache: URL, ci: Bool
   if toolchain.major >= 27 {
     guard root.path != "/", !root.path.contains("="), !root.path.contains("$"),
       !root.path.contains(where: \.isNewline)
-    else { throw Failure("Unsupported mapping root: \(root.path)") }
+    else { throw Failure.unsupportedRoot(root) }
     // OTHER_PREFIX_MAPPINGS is a list even though argv carries a single setting.
     let path = root.path.reduce(into: "") { value, char in
       if char.isWhitespace || "\\\"'".contains(char) { value.append("\\") }
@@ -148,10 +144,10 @@ public struct Project: Encodable {
           guard let fields = try JSONSerialization.jsonObject(with: data) as? [String: Any],
             Set(fields.keys).isSubset(of: ["root", "ci", "enabled", "diagnostics", "pubPreflight"]),
             !fields.values.contains(where: { $0 is NSNull })
-          else { throw Failure("Invalid fields") }
+          else { throw Failure.invalidFields }
           policy = try JSONDecoder().decode(Policy.self, from: data)
-          guard policy.root != "" else { throw Failure("Empty root") }
-        } catch { throw Failure("Invalid project configuration at \(file.path): \(error)") }
+          guard policy.root != "" else { throw Failure.emptyRoot }
+        } catch { throw Failure.invalidProject(file, error) }
         source = file
         break
       }

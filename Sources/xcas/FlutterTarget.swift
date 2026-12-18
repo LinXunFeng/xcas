@@ -62,14 +62,14 @@ func probe(_ command: [String], timeout: TimeInterval, discardOutput: Bool = fal
       // Flutter and FVM may have started another process to run Pub.
       kill(getpgid(pid) == pid ? -pid : pid, SIGKILL)
     }
-    throw Failure("Probe timed out")
+    throw Failure.probeTimeout
   }
-  guard task.terminationStatus == 0 else { throw Failure("\(command[0]) probe failed") }
+  guard task.terminationStatus == 0 else { throw Failure.probeFailed(command[0]) }
   if discardOutput { return "" }
   let handle = output.fileHandleForReading
   // A daemon started by a probe may retain a copy of the output descriptor.
   guard fcntl(handle.fileDescriptor, F_SETFL, O_NONBLOCK) == 0 else {
-    throw Failure("Cannot read probe output")
+    throw Failure.probeOutput
   }
   return String(decoding: try handle.read(upToCount: 65536) ?? Data(), as: UTF8.self)
 }
@@ -126,7 +126,11 @@ func launchFlutter(_ invocation: Invocation, options: Options) throws -> Never {
       try replaceProcess(args, env: child)
     }
   } catch  where !prepared {
-    if options.diagnostics { log("Launching Flutter without cache: \(error)") }
+    if options.diagnostics {
+      log(
+        Language.current.text("Launching Flutter without cache: ", "不使用缓存启动 Flutter：")
+          + Language.current.message(error))
+    }
     try replaceProcess(invocation.command, env: environment)
   }
 }

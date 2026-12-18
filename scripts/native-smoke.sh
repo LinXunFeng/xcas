@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+export XCAS_LANG=en
 # Run from the repository root after swift build.
 bin="${XCAS_BIN:-$PWD/.build/debug/xcas}"
 tmp=$(mktemp -d)

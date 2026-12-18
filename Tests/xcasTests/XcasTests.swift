@@ -18,6 +18,37 @@ final class XcasTests: XCTestCase {
       toolchain: toolchain, root: dir, cache: dir, ci: false, diagnostics: true)
   }
 
+  func testLanguageSelection() {
+    XCTAssertEqual(Language(override: "en", preferred: "zh-Hans-CN"), .english)
+    XCTAssertEqual(Language(override: "zh", preferred: "en-US"), .chinese)
+    XCTAssertEqual(Language(override: nil, preferred: "zh-Hant-TW"), .chinese)
+    XCTAssertEqual(Language(override: "invalid", preferred: "zh_CN"), .chinese)
+    XCTAssertEqual(Language(override: nil, preferred: "fr-FR"), .english)
+    XCTAssertEqual(Language(override: nil, preferred: nil), .english)
+  }
+
+  func testCommandHelp() throws {
+    for command in [
+      "exec", "benchmark", "doctor", "status", "config", "stats", "env", "init", "rollback",
+      "cache", "cache clean", "cache size", "cache prune", "flutter", "flutter init",
+      "flutter rollback",
+    ] {
+      let args = command.components(separatedBy: " ")
+      for flag in ["-h", "--help"] {
+        let options = try Options(args + [flag])
+        XCTAssertEqual(options.operation, .help)
+        let english = help(for: options.helpTopic, language: .english)
+        let chinese = help(for: options.helpTopic, language: .chinese)
+        XCTAssertTrue(english.hasPrefix("Usage: xcas " + args[0]))
+        XCTAssertTrue(chinese.hasPrefix("用法： xcas " + args[0]))
+      }
+    }
+    XCTAssertThrowsError(try Options(["--version", "--help"]))
+    XCTAssertThrowsError(try Options(["stats", "--help"], json: true))
+    XCTAssertEqual(try Options(["exec", "--", "flutter", "-h"]).args, ["flutter", "-h"])
+    XCTAssertEqual(try Options(["--help"], passthrough: "flutter").operation, .exec)
+  }
+
   func testVersions() throws {
     XCTAssertThrowsError(try Toolchain("Xcode"))
     XCTAssertThrowsError(try settings(25))
@@ -70,12 +101,14 @@ final class XcasTests: XCTestCase {
       "Cache hit", "note: replay cache hit", "note: 5 hits / 3 cacheable tasks (0%)",
       "note: 0 hits / 0 cacheable tasks",
     ] { result.read(text) }
-    XCTAssertEqual(result.description, "cache n/a")
+    XCTAssertEqual(result.description(in: .english), "cache n/a")
+    XCTAssertEqual(result.description(in: .chinese), "无缓存命中数据")
     result.read("  note: 2 hits / 4 cacheable tasks (50%)")
     result.read("note: 0 hits / 1 cacheable tasks (0%)")
-    XCTAssertEqual(result.description, "cache 2/5 (40.0%)")
+    XCTAssertEqual(result.description(in: .english), "cache 2/5 (40.0%)")
+    XCTAssertEqual(result.description(in: .chinese), "缓存命中 2/5 (40.0%)")
     result.read("note: 1 hit / 1 cacheable task (100%)")
-    XCTAssertEqual(result.description, "cache 3/6 (50.0%)")
+    XCTAssertEqual(result.description(in: .english), "cache 3/6 (50.0%)")
   }
 
   func testLockAndCleanup() throws {

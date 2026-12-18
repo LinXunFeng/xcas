@@ -141,7 +141,10 @@ extension Invocation {
       let check = PubPreflight(directory: cwd), check.stale
     else { return }
     guard !dryRun, !flags.contains("--dry-run"), !flags.contains("--no-pub") else {
-      log("Stale Pub timestamps detected. Skipping repair for preview or --no-pub.")
+      log(
+        Language.current.text(
+          "Stale Pub timestamps detected. Skipping repair for preview or --no-pub.",
+          "检测到过期的 Pub 时间戳。预览或使用 --no-pub 时跳过修复。"))
       return
     }
     let repaired = check.repair {
@@ -152,7 +155,11 @@ extension Invocation {
     }
     log(
       repaired
-        ? "Verified locked dependencies and refreshed Pub timestamps."
-        : "Could not refresh Pub timestamps. Continuing with the original Flutter command.")
+        ? Language.current.text(
+          "Verified locked dependencies and refreshed Pub timestamps.",
+          "已验证锁定的依赖并刷新 Pub 时间戳。")
+        : Language.current.text(
+          "Could not refresh Pub timestamps. Continuing with the original Flutter command.",
+          "无法刷新 Pub 时间戳。继续执行原 Flutter 命令。"))
   }
 }

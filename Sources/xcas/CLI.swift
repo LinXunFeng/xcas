@@ -4,29 +4,6 @@ import XcasCore
 
 let cliVersion = "0.2.0"
 
-let help = """
-  Usage: xcas exec [--root DIR] [--ci] [--diagnostics] [--dry-run] -- COMMAND ...
-         xcas --version
-         xcas doctor | status | config [--json]
-         xcas stats [--limit N] [--build ID] [--current-project] [--json]
-         xcas flutter init [--vscode | --android-studio]
-         xcas flutter rollback
-         xcas env --flutter [--ci] [--root DIR]
-         xcas init [--root DIR] | rollback
-         xcas cache [--json] size | clean [--build ID] [--yes] | prune [--yes]
-         xcas benchmark [--json] [--ci] -- COMMAND ...
-
-  Nearest .xcas.json: enabled, root, ci, diagnostics, pubPreflight. CLI overrides project defaults.
-  Flutter Pub preflight checks stale timestamps. --no-pub and dry runs only report them.
-  Cache-aware commands: xcodebuild, flutter, fvm flutter, fvm spawn VERSION
-  Other commands pass through unchanged. IDE: XCAS_PASSTHROUGH=COMMAND xcas [ARGS ...]
-  --ci disables indexing. --diagnostics requests compiler cache remarks.
-  --dry-run prints injected settings only. Cache removal previews unless --yes.
-  flutter init sets up both IDEs by default. flutter rollback removes managed settings.
-  init writes Xcas.xcconfig for manual inclusion. rollback removes an unchanged file.
-  XCAS_HOME overrides ~/Library/Caches/xcas. Xcode 26+ required, mapping on 27+.
-  """
-
 enum Operation: String {
   case exec, config, doctor, status, stats, env, flutter
   case version = "--version"
@@ -43,10 +20,11 @@ struct Options {
   var build: String?
   var currentProject = false
   var flutterSetup = FlutterSetup.both
+  var helpTopic: Operation?
   let operation: Operation
   var args: [String]
 
-  init(_ input: [String], passthrough: String? = nil) throws {
+  init(_ input: [String], passthrough: String? = nil, json: Bool = false) throws {
     if let passthrough {
       operation = .exec
       args = [passthrough] + input
@@ -58,13 +36,26 @@ struct Options {
       return
     }
     guard let command = Operation(rawValue: first) else {
-      throw Failure("Unknown command \(first). Use xcas exec -- COMMAND ...")
+      throw Failure.unknownCommand(first)
+    }
+    args.removeFirst()
+    if !json, command != .version, command != .help,
+      let last = args.last, ["-h", "--help"].contains(last),
+      args.count == 1
+        || (args.count == 2 && command == .cache && Store.Action(rawValue: args[0]) != nil)
+        || (args.count == 2 && command == .flutter && (try? FlutterSetup([args[0]])) != nil)
+    {
+      operation = .help
+      helpTopic = command
+      return
     }
     operation = command
-    args.removeFirst()
     if operation == .cache { return }
     if operation == .flutter {
       flutterSetup = try FlutterSetup(args)
+      if flutterSetup != .rollback && !files.fileExists(atPath: "pubspec.yaml") {
+        throw Failure.missingManifest
+      }
       return
     }
     while let first = args.first {
@@ -79,17 +70,17 @@ struct Options {
       case "--current-project" where operation == .stats: currentProject = true
       case "--limit" where operation == .stats:
         guard let value = args.first.flatMap(Int.init), value >= 0 else {
-          throw Failure("Expected --limit N")
+          throw Failure.invalidLimit
         }
         limit = value
         args.removeFirst()
       case "--build" where operation == .stats:
         guard let value = args.first, Toolchain.validBuildID(value)
-        else { throw Failure("Expected --build ID") }
+        else { throw Failure.invalidBuild }
         build = args.removeFirst()
       case "--root"
       where [.exec, .doctor, .status, .config, .benchmark, .env, .initialize].contains(operation):
-        guard !args.isEmpty else { throw Failure("Missing --root directory") }
+        guard !args.isEmpty else { throw Failure.missingRoot }
         root = args.removeFirst()
       case "--ci" where [.exec, .config, .benchmark, .env, .initialize].contains(operation):
         ci = true
@@ -98,12 +89,12 @@ struct Options {
         diagnostics = true
       case "--dry-run" where operation == .exec || operation == .benchmark: dry = true
       case "--flutter" where operation == .env: break
-      default: throw Failure("Unknown option \(first)")
+      default: throw Failure.unknownOption(first)
       }
     }
-    if operation == .exec { throw Failure("Expected xcas exec [OPTIONS] -- COMMAND ...") }
+    if operation == .exec { throw Failure.execUsage }
     if operation != .benchmark && !args.isEmpty {
-      throw Failure("Unexpected arguments")
+      throw Failure.unexpectedArguments
     }
   }
 
@@ -123,26 +114,28 @@ func projectConfig(_ settings: Environment?) throws {
   if let settings {
     let body = settings.keys.sorted().map { "\($0) = \(settings[$0]!)\n" }.joined()
     guard !body.contains("//"), !body.contains("/*") else {
-      throw Failure("Path cannot be represented in xcconfig")
+      throw Failure.xcconfigPath
     }
     try Data(contents(body).utf8).write(to: file, options: .withoutOverwriting)
     print(
-      "Include Xcas.xcconfig from your local build configuration. Regenerate after moving or upgrading Xcode."
+      Language.current.text(
+        "Include Xcas.xcconfig from your local build configuration. Regenerate after moving or upgrading Xcode.",
+        "请在本地构建配置中引入 Xcas.xcconfig。移动或升级 Xcode 后请重新生成。")
     )
   } else {
     let original = try String(contentsOf: file, encoding: .utf8)
     guard let newline = original.firstIndex(of: "\n"),
       contents(String(original[original.index(after: newline)...])) == original
-    else { throw Failure("Refusing to remove modified or foreign configuration") }
+    else { throw Failure.modifiedConfig }
     try files.removeItem(at: file)
   }
 }
 
 func cacheCommand(_ args: [String], store: Store, report: Report) throws {
   var rest = args
-  guard !rest.isEmpty else { throw Failure("Expected cache size, clean or prune") }
+  guard !rest.isEmpty else { throw Failure.missingCacheAction }
   guard let action = Store.Action(rawValue: rest.removeFirst()) else {
-    throw Failure("Invalid cache action")
+    throw Failure.invalidCacheAction
   }
   let yes = rest.contains("--yes")
   rest.removeAll { $0 == "--yes" }
@@ -152,7 +145,7 @@ func cacheCommand(_ args: [String], store: Store, report: Report) throws {
     rest.removeAll()
   }
   guard rest.isEmpty else {
-    throw Failure("Invalid cache arguments")
+    throw Failure.invalidCacheArguments
   }
   let data = CacheReport(
     action: action, confirmed: yes,
@@ -161,7 +154,7 @@ func cacheCommand(_ args: [String], store: Store, report: Report) throws {
 }
 
 func execute(_ input: [String], passthrough target: String?, report: Report) throws -> Int32 {
-  let options = try Options(input, passthrough: target)
+  let options = try Options(input, passthrough: target, json: report.json)
   func buildContext(_ project: Project, executable: String? = nil) throws -> (
     Toolchain, Store, Environment
   ) {
@@ -174,7 +167,7 @@ func execute(_ input: [String], passthrough target: String?, report: Report) thr
   case .version:
     print("xcas \(cliVersion)")
   case .help:
-    print(help)
+    print(help(for: options.helpTopic))
   case .rollback:
     try projectConfig(nil)
   case .stats:
@@ -185,15 +178,24 @@ func execute(_ input: [String], passthrough target: String?, report: Report) thr
       try report.send(history)
     } else {
       if history.builds == 0 {
-        print("No recorded builds")
+        print(Language.current.text("No recorded builds", "暂无构建记录"))
       } else {
         let metrics = Metrics(hits: history.hits, total: history.total)
+        let duration = String(format: "%.2fs", history.seconds)
+        let hits = metrics.description(in: .current)
         print(
-          "\(history.builds) builds, \(history.failures) failed, \(history.observed) observed, \(String(format:"%.2fs",history.seconds)), \(metrics.description)"
-        )
+          Language.current.text(
+            "\(history.builds) builds, \(history.failures) failed, \(history.observed) observed, \(duration), \(hits)",
+            "共构建 \(history.builds) 次，失败 \(history.failures) 次，\(history.observed) 次有缓存数据，总耗时 \(duration)，\(hits)"
+          ))
         for record in history.records { print(record.summary) }
       }
-      if history.skipped > 0 { log("Skipped \(history.skipped) unreadable history files") }
+      if history.skipped > 0 {
+        log(
+          Language.current.text(
+            "Skipped \(history.skipped) unreadable history files",
+            "已跳过 \(history.skipped) 个无法读取的历史记录文件"))
+      }
     }
   case .cache:
     let tool = try Toolchain.detect()
@@ -205,7 +207,24 @@ func execute(_ input: [String], passthrough target: String?, report: Report) thr
       try report.send(project)
     } else {
       print(
-        "Config: \(project.configPath ?? "defaults")\nMapping root: \(project.root)\nEnabled: \(project.enabled)\nCI: \(project.ci)\nDiagnostics: \(project.diagnostics)\nPub preflight: \(project.pubPreflight)"
+        Language.current.text(
+          """
+          Config: \(project.configPath ?? "defaults")
+          Mapping root: \(project.root)
+          Enabled: \(project.enabled)
+          CI: \(project.ci)
+          Diagnostics: \(project.diagnostics)
+          Pub preflight: \(project.pubPreflight)
+          """,
+          """
+          配置：\(project.configPath ?? "默认")
+          映射根目录：\(project.root)
+          启用缓存：\(project.enabled)
+          CI：\(project.ci)
+          诊断：\(project.diagnostics)
+          Pub 预检：\(project.pubPreflight)
+          """
+        )
       )
     }
   case .doctor, .status:
@@ -222,13 +241,26 @@ func execute(_ input: [String], passthrough target: String?, report: Report) thr
           writable: doctor ? true : nil, entries: entries))
     } else {
       print(
-        "Xcode \(tool.version) (\(tool.build))\nMapping root: \(project.root)\nPrefix mapping: \(mapping ? "enabled" : "unavailable")\nCAS: \(store.cache.path)"
+        Language.current.text(
+          """
+          Xcode \(tool.version) (\(tool.build))
+          Mapping root: \(project.root)
+          Prefix mapping: \(mapping ? "enabled" : "unavailable")
+          CAS: \(store.cache.path)
+          """,
+          """
+          Xcode \(tool.version) (\(tool.build))
+          映射根目录：\(project.root)
+          前缀映射：\(mapping ? "已启用" : "不可用")
+          缓存目录：\(store.cache.path)
+          """
+        )
       )
-      if !project.enabled { print("Caching disabled by project") }
+      if !project.enabled { print(Language.current.message(Failure.disabled)) }
       if let entries {
         CacheReport(action: .size, confirmed: false, entries: entries).display()
       } else {
-        print("CAS writable.")
+        print(Language.current.text("CAS writable.", "缓存目录可写。"))
       }
     }
   case .flutter:
@@ -236,7 +268,7 @@ func execute(_ input: [String], passthrough target: String?, report: Report) thr
     var variables = Environment()
     if setup != .rollback {
       let project = try options.project()
-      guard project.enabled else { throw Failure("Caching disabled by project") }
+      guard project.enabled else { throw Failure.disabled }
       if setup != .vscode {
         let tool = try Toolchain.detect()
         let store = Store(base: try Store.location(), toolchain: tool)
@@ -251,7 +283,7 @@ func execute(_ input: [String], passthrough target: String?, report: Report) thr
     let project = try options.project()
     guard project.enabled else {
       if options.operation == .env { return 0 }
-      throw Failure("Caching disabled by project")
+      throw Failure.disabled
     }
     let (_, store, settings) = try buildContext(project)
     try store.withLock(exclusive: false) { try store.prepare() }
@@ -269,7 +301,7 @@ func execute(_ input: [String], passthrough target: String?, report: Report) thr
       switch invocation.route {
       case .passthrough:
         if options.dry {
-          print("Passthrough (no Xcode settings)")
+          print(Language.current.text("Passthrough (no Xcode settings)", "原样执行（无 Xcode 设置）"))
           return 0
         }
         try replaceProcess(invocation.command, env: environment)
@@ -280,9 +312,9 @@ func execute(_ input: [String], passthrough target: String?, report: Report) thr
     }
     let project = try options.project()
     guard project.enabled else {
-      if options.operation == .benchmark { throw Failure("Caching disabled by project") }
+      if options.operation == .benchmark { throw Failure.disabled }
       if options.dry {
-        print("Passthrough (disabled by project)")
+        print(Language.current.text("Passthrough (disabled by project)", "原样执行（项目已禁用缓存）"))
         return 0
       }
       try replaceProcess(invocation.command, env: environment)
@@ -311,7 +343,11 @@ func execute(_ input: [String], passthrough target: String?, report: Report) thr
       let result = try run(
         args, env: child, build: store.build, tool: invocation.tool, projectID: project.projectID)
       log(result.summary)
-      do { try store.record(result) } catch { log("Cannot save history: \(error)") }
+      do { try store.record(result) } catch {
+        log(
+          Language.current.text("Cannot save history: ", "无法保存构建记录：")
+            + Language.current.message(error))
+      }
       return result.status
     }
   }

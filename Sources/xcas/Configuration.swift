@@ -26,7 +26,7 @@ struct Invocation {
 
   init(_ args: [String]) throws {
     guard let executable = args.first, !executable.isEmpty, !executable.hasPrefix("-") else {
-      throw Failure("Expected an executable name or path")
+      throw Failure.missingExecutable
     }
     command = args
     switch (executable as NSString).lastPathComponent {

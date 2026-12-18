@@ -15,13 +15,13 @@ with tempfile.TemporaryDirectory() as tmp:
     env = dict(os.environ, XCAS_HOME=str(store), PATH=f"{root}:{os.environ['PATH']}")
     missing = dict(env, DEVELOPER_DIR=str(root / "missing"))
 
-    def run(*args, code=0, variables=env):
+    def run(*args, code=0, variables=env, stderr=False):
         result = subprocess.run([binary, *args], env=variables, cwd=app, capture_output=True,
                                 text=True, timeout=20)
         assert result.returncode == code, (args, result)
         if args[0] == "doctor" and code != 0:
             assert not result.stderr
-        return result.stdout
+        return result.stderr if stderr else result.stdout
 
     def report(command, *args, error=False, **kwargs):
         obj = json.loads(run(command, "--json", *args, **kwargs))
@@ -31,14 +31,34 @@ with tempfile.TemporaryDirectory() as tmp:
         else:
             return obj["data"]
 
+    zh = dict(env, XCAS_LANG="zh")
+    en = dict(env, XCAS_LANG="en")
+    assert "用法：" in run("-h", variables=zh)
+    assert "Usage:" in run("-h", variables=en)
+    assert run("--version", variables=zh) == run("--version", variables=en)
+    assert "暂无构建记录" in run("stats", variables=zh)
+    missing_file = run("rollback", code=1, variables=zh, stderr=True)
+    assert "找不到文件" in missing_file and "Xcas.xcconfig" in missing_file, missing_file
+    executable = str(app / "missing")
+    assert "找不到文件或目录" in run("exec", "--", executable, code=1, variables=zh, stderr=True)
+    invalid = ("stats", "--json", "--limit", "-1")
+    error = run(*invalid, code=1, variables=zh)
+    assert error == run(*invalid, code=1, variables=en)
+    assert json.loads(error)["error"] == "Expected --limit N"
+
     policy = root / ".xcas.json"
+    policy.write_text('{"ci":1}')
+    assert "字段 ci 的类型不正确" in run("config", code=1, variables=zh, stderr=True)
     policy.write_text('{"root":".","ci":true,"diagnostics":true}')
     assert Path(report("config", variables=missing)["root"]).samefile(root)
     assert report("stats", variables=missing)["builds"] == 0
     report("stats", "--limit", "-1", error=True, code=1)
     report("doctor", variables=missing, error=True, code=1)
     assert not store.exists()
+    assert run("config", "--json", variables=zh) == run("config", "--json", variables=en)
     doctor = report("doctor")
+    # Compare an initialized store so /private/var aliases resolve identically.
+    assert run("env", "--flutter", variables=zh) == run("env", "--flutter", variables=en)
     assert doctor["writable"] and doctor["project"]["ci"]
     cache = Path(doctor["cachePath"])
     (cache / "item").write_text("cached")
@@ -69,6 +89,9 @@ exit "${TEST_EXIT:-0}"
     assert partial["runs"]["baseline"]["status"] == 17
     stats = report("stats", "--current-project", variables=missing)
     assert stats["builds"] == stats["failures"] == 1 and stats["hitRate"] == 0.5
+    assert "缓存命中 2/4 (50.0%)" in run("stats", variables=zh)
+    assert "cache 2/4 (50.0%)" in run("stats", variables=en)
+    assert run("stats", "--json", variables=zh) == run("stats", "--json", variables=en)
     assert stats["records"][0]["date"].endswith("Z")
     assert stats["records"][0]["tool"] == "flutter"
     assert report("stats", "--limit", "0")["records"] == []

@@ -20,7 +20,7 @@ public struct Store {
   {
     if let path = environment["XCAS_HOME"] {
       guard path.hasPrefix("/"), URL(fileURLWithPath: path).standardizedFileURL.path != "/" else {
-        throw Failure("XCAS_HOME must be an absolute directory other than /")
+        throw Failure.invalidHome
       }
       return URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
     }
@@ -32,12 +32,12 @@ public struct Store {
     try files.createDirectory(at: base, withIntermediateDirectories: true)
     let descriptor = open(
       base.appendingPathComponent(".lock").path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
-    guard descriptor >= 0 else { throw Failure("Cannot open cache lock in \(base.path)") }
+    guard descriptor >= 0 else { throw Failure.openLock(base) }
     defer { close(descriptor) }
     guard flock(descriptor, (exclusive ? LOCK_EX : LOCK_SH) | LOCK_NB) == 0 else {
-      throw Failure("Cache busy. Finish running builds first.")
+      throw Failure.cacheBusy
     }
-    if inherit && fcntl(descriptor, F_SETFD, 0) == -1 { throw Failure("Cannot inherit cache lock") }
+    if inherit && fcntl(descriptor, F_SETFD, 0) == -1 { throw Failure.inheritLock }
     return try body()
   }
 
@@ -49,22 +49,22 @@ public struct Store {
   package func prepare() throws {
     try files.createDirectory(at: domain, withIntermediateDirectories: true)
     guard !isLink(domain), !isLink(cache) else {
-      throw Failure("Refusing linked cache directory")
+      throw Failure.linkedCache
     }
     let marker = domain.appendingPathComponent(".xcas")
-    guard !isLink(marker) else { throw Failure("Refusing linked marker") }
+    guard !isLink(marker) else { throw Failure.linkedMarker }
     if !files.fileExists(atPath: cache.path) {
       try Data(build.utf8).write(to: marker, options: .atomic)
       try files.createDirectory(at: cache, withIntermediateDirectories: true)
     }
     guard try Data(contentsOf: marker) == Data(build.utf8) else {
-      throw Failure("Foreign cache directory")
+      throw Failure.foreignCache
     }
     var directory: ObjCBool = false
     guard files.fileExists(atPath: cache.path, isDirectory: &directory), directory.boolValue,
       files.isWritableFile(atPath: cache.path)
     else {
-      throw Failure("Cache is not a writable directory")
+      throw Failure.unwritableCache
     }
   }
 
@@ -86,7 +86,7 @@ public struct Store {
     -> [Entry]
   {
     guard version == nil || action == .clean, !confirm || action != .size else {
-      throw Failure("Invalid cache arguments")
+      throw Failure.invalidCacheArguments
     }
     return try withLock(exclusive: confirm) {
       var result: [Entry] = []
@@ -122,7 +122,7 @@ public struct Store {
     guard du.terminationStatus == 0,
       let size = Int64(String(decoding: data, as: UTF8.self).prefix(while: \.isNumber))
     else {
-      throw Failure("Cannot measure \(path.path)")
+      throw Failure.measureCache(path)
     }
     return size * 1024
   }
