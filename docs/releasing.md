@@ -9,10 +9,30 @@
 ## Publish
 
 1. Update `cliVersion` in `Sources/xcas/CLI.swift` using semantic versioning. Leave the JSON report schema version unchanged for CLI-only releases.
+   Include `docs/releases/$TAG.md` in the same commit. The xcas-release skill drafts English notes from the changes since the previous stable tag. For a manual release, write the file before packaging. Review the user impact, compatibility and migration instructions against the diff. Use versioned links and omit private details.
 2. Run `swift test`, `bash scripts/package.sh "$TAG"` and `bash scripts/release-smoke.sh` with `TAG` set to the intended tag, including the `v` prefix. The archive contains an ad hoc signed universal binary.
-3. After the change lands, push the matching `vMAJOR.MINOR.PATCH` tag. Branch and pull request builds only test and package. The tag run checks the compiled version and publishes the archive, installer and formula. The README curl command follows the latest release.
+3. After the change lands, push the matching `vMAJOR.MINOR.PATCH` tag. Branch and pull request builds only test and package. Tagged packaging checks the compiled version and rejects missing or blank notes. The workflow uses the notes as the GitHub Release body, publishes the archive, installer and formula, then checks the published body. The README curl command follows the latest release.
 4. The `update-tap` job sends `update-tap-xcas` with the version to the tap. The receiver downloads that version's archive and formula from xcas. It computes SHA-256 and compares the published formula with the existing one updated only for the version, URL and checksum. It commits matching changes to main. The sender waits up to roughly five minutes for the remote formula to match the published file.
 5. Verify both [installation methods](../README.md#install). Existing Homebrew users can run `brew update` and `brew upgrade xcas`. Check `xcas --version` and `xcas doctor`.
+
+## Correct release notes
+
+Inspect the existing body and assets first. Read the notes from the release tag. For `v0.1.0` and `v0.2.0` only, use the reviewed backfill on main because those tags predate versioned notes. With approval, edit only the body and verify it again. Never move a tag or replace assets to correct notes.
+
+```sh
+set -euo pipefail
+source_ref=$TAG
+case "$TAG" in
+  v0.1.0|v0.2.0) source_ref=main ;;
+esac
+notes=$(git show "$source_ref:docs/releases/$TAG.md")
+grep -q '[^[:space:]]' <<<"$notes"
+gh release edit "$TAG" --notes "$notes"
+body=$(gh release view "$TAG" --json body --jq .body)
+test "$body" = "$notes"
+```
+
+If verification stopped the workflow after publication, check the tap before resuming the sync below.
 
 ## Resume after a tap failure
 

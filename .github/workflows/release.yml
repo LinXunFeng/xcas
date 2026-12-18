@@ -32,6 +32,7 @@ jobs:
             .build/dist/xcas-macos.tar.gz
             .build/dist/install.sh
             .build/dist/xcas.rb
+            .build/dist/release-notes.md
 
   release:
     needs: build
@@ -47,7 +48,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" xcas-macos.tar.gz install.sh xcas.rb
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "$GITHUB_REF_NAME" --notes-file release-notes.md \
+            xcas-macos.tar.gz install.sh xcas.rb
+          body=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
+          if [[ "$body" != "$(cat release-notes.md)" ]]; then
+            echo "Published release notes differ from the tagged version" >&2
+            exit 1
+          fi
 
   update-tap:
     needs: release

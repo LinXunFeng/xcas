@@ -21,9 +21,17 @@ codesign --verify --all-architectures "$out/xcas"
 version=$("$out/xcas" --version)
 version=${version#xcas }
 [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-if [[ -n ${1:-} && $1 != "v$version" ]]; then
-  echo "Release tag must match v$version" >&2
-  exit 1
+if [[ -n ${1:-} ]]; then
+  if [[ $1 != "v$version" ]]; then
+    echo "Release tag must match v$version" >&2
+    exit 1
+  fi
+  notes="docs/releases/$1.md"
+  if ! grep -q '[^[:space:]]' "$notes"; then
+    echo "Missing or empty release notes in $notes" >&2
+    exit 1
+  fi
+  cp "$notes" "$out/release-notes.md"
 fi
 
 COPYFILE_DISABLE=1 tar -czf "$out/xcas-macos.tar.gz" --format ustar --uid 0 --gid 0 --uname root --gname wheel -C "$out" xcas

@@ -17,4 +17,4 @@ Codex 会先只读检查当前版本和待发布变更，建议是否发版及�
 | 正式发布 | `$xcas-release 发布 v0.1.1。测试通过后，用 GitHub 隐私邮箱提交并推送到 main，创建并推送标签，验证 curl 和 Homebrew 安装。` |
 | 补同步 Homebrew | `$xcas-release v0.1.1 已发布。检查 tap，若同步失败则重试并验证，不重新发布。` |
 
-推送版本标签会触发 GitHub Actions 发布并自动更新 Homebrew tap。详见[发版指南](../../../docs/releasing.md)。
+准备发版时，Codex 会根据版本差异生成英文更新说明。推送标签后，GitHub Actions 会发布并核对说明，再自动更新 Homebrew tap。详见[发版指南](../../../docs/releasing.md)。
