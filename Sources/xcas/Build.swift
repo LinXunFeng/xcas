@@ -45,6 +45,81 @@ private final class Stream {
   }
 }
 
+// Every supervised build of this Runner holds a shared lock. A contender clears the
+// owner's one-byte marker, so an earlier exit cannot hide an overlap.
+final class FlutterObservation {
+  private let fd: Int32
+  private var owner = false
+  let scope: String
+  let mapping: String
+
+  init(directory: URL, scope: String, mapping: String) {
+    self.mapping = mapping
+    self.scope = scope
+    let path = directory.appendingPathComponent(".flutter-\(scope).lock").path
+    fd = open(path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0o600)
+    var info = stat()
+    guard fd >= 0, fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+      info.st_nlink == 1, info.st_uid == geteuid(), info.st_size <= 1
+    else { return }
+
+    // Reserve before launch. Signaling overlap only shrinks the marker, even on a full disk.
+    let first = flock(fd, LOCK_EX | LOCK_NB) == 0
+    let reserved = first && ftruncate(fd, 1) == 0
+    while flock(fd, LOCK_SH) != 0 {
+      if errno != EINTR { return }
+    }
+    if !first, ftruncate(fd, 0) != 0 {
+      // If the filesystem cannot signal the owner, wait until it can no longer claim our log.
+      while flock(fd, LOCK_EX) != 0 {
+        if errno != EINTR { return }
+      }
+      flock(fd, LOCK_SH)
+    }
+    owner = reserved
+  }
+
+  deinit {
+    if fd >= 0 { close(fd) }
+  }
+
+  var uniqueScope: String? {
+    var info = stat()
+    guard owner, fstat(fd, &info) == 0, info.st_nlink == 1, info.st_size == 1 else { return nil }
+    return scope
+  }
+}
+
+extension Invocation {
+  func observeRunner(directory: URL, env: Environment)
+    -> FlutterObservation?
+  {
+    let workspace: URL
+    func setting(_ key: String) -> String? {
+      if !native { return env["FLUTTER_XCODE_" + key] }
+      let prefix = key + "="
+      return action.first { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }
+    }
+    guard let cache = setting("COMPILATION_CACHE_CAS_PATH"),
+      let projectID = ActivityLog.mappedProjectID(setting("CLANG_OTHER_PREFIX_MAPPINGS"))
+    else { return nil }
+    if native {
+      guard
+        let flag = action.firstIndex(of: "-workspace"),
+        let path = action.dropFirst(flag + 1).first
+      else { return nil }
+      workspace = URL(fileURLWithPath: path, relativeTo: cwd)
+      guard workspace.lastPathComponent == "Runner.xcworkspace" else { return nil }
+    } else {
+      guard let target = flutterAction.dropFirst().first else { return nil }
+      let platform = target.hasPrefix("macos") ? "macos" : "ios"
+      workspace = cwd.appendingPathComponent("\(platform)/Runner.xcworkspace")
+    }
+    let scope = ActivityLog.flutterScope(workspace: workspace, projectID: projectID, cache: cache)
+    return FlutterObservation(directory: directory, scope: scope, mapping: projectID)
+  }
+}
+
 func run(
   _ args: [String], env: Environment, build: String, tool: BuildTool,
   projectID: String? = nil,
@@ -54,6 +129,12 @@ func run(
   process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
   process.arguments = args
   let invocationID = tool == .flutter ? UUID() : nil
+  let cache = env["FLUTTER_XCODE_COMPILATION_CACHE_CAS_PATH"]
+  var observation: FlutterObservation?
+  if projectID != nil, let base = try? Store.location(environment: env) {
+    observation = try Invocation(args).observeRunner(
+      directory: base.appendingPathComponent(build), env: env)
+  }
   var child = env
   if let invocationID { child[ActivityLog.invocationKey] = invocationID.uuidString }
   process.environment = child
@@ -88,18 +169,23 @@ func run(
   var metrics = out.metrics
   metrics.add(err.metrics)
   var activityIDs: Set<UUID>?
-  if metrics.total == 0, let invocationID,
-    let cache = env["FLUTTER_XCODE_COMPILATION_CACHE_CAS_PATH"]
-  {
-    (metrics, activityIDs) = ActivityLog.metrics(
+  // A stream summary already covers this build. Keep its scope to suppress duplicate imports
+  // even if a concurrent command made inference unsafe.
+  var scope: FlutterScope? = tool == .flutter ? .closed : nil
+  if let observation {
+    let digest = metrics.total == 0 ? observation.uniqueScope : observation.scope
+    scope = digest.map { .workspace($0, mapping: observation.mapping) } ?? .closed
+  }
+  if metrics.total == 0, let invocationID, let cache {
+    (metrics, activityIDs, scope) = ActivityLog.metrics(
       during: finished.addingTimeInterval(-seconds)...finished, cache: cache,
-      invocationID: invocationID)
+      invocationID: invocationID, flutterScope: scope)
   }
   return Record(
     date: finished, build: build, seconds: seconds,
     status: process.terminationStatus + (process.terminationReason == .exit ? 0 : 128),
     metrics: metrics, projectID: projectID,
-    tool: tool, invocationID: invocationID, activityIDs: activityIDs)
+    tool: tool, invocationID: invocationID, activityIDs: activityIDs, flutterScope: scope)
 }
 
 // Preserve the terminal and signal behavior when forwarding commands.

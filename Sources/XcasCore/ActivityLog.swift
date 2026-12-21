@@ -25,20 +25,59 @@ package struct ActivityLog {
     }
   }
 
+  package static func mappedProjectID(_ mapping: String?) -> String? {
+    guard let mapping, mapping.hasPrefix("/"), mapping.hasSuffix("=/^wt") else { return nil }
+    let root = String(mapping.dropLast(5)).replacingOccurrences(
+      of: #"\\(.)"#, with: "$1", options: .regularExpression)
+    return Project.identifier(root)
+  }
+
+  // A workspace can share its mapping root with several Flutter apps. Store only the digest.
+  package static func flutterScope(workspace: URL, projectID: String, cache: String) -> String {
+    let path = workspace.standardizedFileURL.resolvingSymlinksInPath().path
+    return Project.identifier("\(path)\0\(projectID)\0\(cache)")
+  }
+
+  private var workspace: URL? {
+    struct Info: Decodable { let WorkspacePath: String }
+    guard let data = try? Data(contentsOf: project.appendingPathComponent("info.plist")),
+      let info = try? PropertyListDecoder().decode(Info.self, from: data),
+      info.WorkspacePath.hasPrefix("/")
+    else { return nil }
+    return URL(fileURLWithPath: info.WorkspacePath, isDirectory: true)
+  }
+
+  private func scope(for workspace: URL?) -> FlutterScope? {
+    guard let workspace, let projectID = summary.projectID else { return nil }
+    return .workspace(
+      Self.flutterScope(workspace: workspace, projectID: projectID, cache: summary.path),
+      mapping: projectID)
+  }
+
   // Filter the manifest before decompressing logs. Concurrent builds can share a cache and root.
   package static func metrics(
     in directory: URL = derivedData, during interval: ClosedRange<Date>, cache: String,
-    invocationID: UUID
-  ) -> (metrics: Metrics, ids: Set<UUID>) {
+    invocationID: UUID, flutterScope: FlutterScope? = nil
+  ) -> (metrics: Metrics, ids: Set<UUID>, remainingScope: FlutterScope?) {
     var metrics = Metrics()
     var ids = Set<UUID>()
+    var untagged = [ActivityLog]()
     visit(directory, during: interval, known: []) { log in
       let result = log.summary
-      guard result.invocationID == invocationID, result.path == cache else { return }
+      guard result.path == cache else { return }
+      if result.invocationID == nil {
+        if let flutterScope, log.scope(for: log.workspace) == flutterScope { untagged.append(log) }
+        return
+      }
+      guard result.invocationID == invocationID else { return }
       ids.insert(log.id)
       metrics.add(result.metrics)
     }
-    return (metrics, ids)
+    if untagged.count == 1, let log = untagged.first {
+      ids.insert(log.id)
+      metrics.add(log.summary.metrics)
+    }
+    return (metrics, ids, untagged.isEmpty ? flutterScope : .closed)
   }
 
   static func scan(
@@ -52,11 +91,12 @@ package struct ActivityLog {
       guard result.path.hasSuffix("/CAS"), Toolchain.validBuildID(build),
         domain.deletingLastPathComponent().path == base.standardizedFileURL.path
       else { return }
+      let workspace = log.workspace
       let record = Record(
         date: log.interval.end, build: build, seconds: log.interval.duration,
         status: log.status, metrics: result.metrics,
-        projectID: result.projectID ?? workspaceID(log.project), tool: .xcodebuild,
-        invocationID: result.invocationID)
+        projectID: result.projectID ?? workspace.flatMap(workspaceID), tool: .xcodebuild,
+        invocationID: result.invocationID, flutterScope: log.scope(for: workspace))
       if record.valid { receive(log.id, record) }
     }
   }
@@ -102,13 +142,7 @@ package struct ActivityLog {
     }
   }
 
-  private static func workspaceID(_ directory: URL) -> String? {
-    struct Info: Decodable { let WorkspacePath: String }
-    guard let data = try? Data(contentsOf: directory.appendingPathComponent("info.plist")),
-      let info = try? PropertyListDecoder().decode(Info.self, from: data),
-      info.WorkspacePath.hasPrefix("/")
-    else { return nil }
-    let workspace = URL(fileURLWithPath: info.WorkspacePath, isDirectory: true)
+  private static func workspaceID(_ workspace: URL) -> String? {
     // For a Swift package Xcode records the package directory itself.
     let folder =
       ["xcworkspace", "xcodeproj"].contains(workspace.pathExtension)
@@ -123,7 +157,7 @@ package struct ActivityLog {
     defer { gzclose(stream) }
     var path: String?
     var mapping: String?
-    var invocationID: UUID?
+    var marker: String?
     var metrics = Metrics()
     var data = Data()
     var buffer = [UInt8](repeating: 0, count: 65536)
@@ -140,15 +174,11 @@ package struct ActivityLog {
       // Retain enough lookahead for split settings and notes. SLF binary sections
       // can span many chunks without a console line break.
       let end = count == 0 ? data.endIndex : max(0, data.endIndex - 8192)
-      if path == nil {
-        path =
-          data.setting("COMPILATION_CACHE_CAS_PATH")
-          ?? data.value(after: "\"ValidateCAS ", until: "/builtin ")
-      }
-      if mapping == nil { mapping = data.setting("CLANG_OTHER_PREFIX_MAPPINGS") }
-      if invocationID == nil {
-        invocationID = data.setting(invocationKey).flatMap(UUID.init(uuidString:))
-      }
+      guard data.collect("COMPILATION_CACHE_CAS_PATH", before: end, into: &path),
+        data.collect("CLANG_OTHER_PREFIX_MAPPINGS", before: end, into: &mapping),
+        data.collect(invocationKey, before: end, into: &marker),
+        data.collectCAS(before: end, into: &path)
+      else { return nil }
       var offset = 0
       while let match = data.range(of: note, in: offset..<data.endIndex), match.lowerBound < end {
         offset = match.upperBound
@@ -164,30 +194,59 @@ package struct ActivityLog {
     var error: Int32 = 0
     gzerror(stream, &error)
     guard error == Z_OK, let path, path.hasPrefix("/") else { return nil }
-    var projectID: String?
-    if let mapping, mapping.hasPrefix("/"), mapping.hasSuffix("=/^wt") {
-      let root = String(mapping.dropLast(5)).replacingOccurrences(
-        of: #"\\(.)"#, with: "$1", options: .regularExpression)
-      projectID = Project.identifier(root)
-    }
+    let invocationID = marker.flatMap(UUID.init(uuidString:))
+    guard marker == nil || invocationID != nil else { return nil }
+    let projectID = mappedProjectID(mapping)
     return Summary(path: path, projectID: projectID, invocationID: invocationID, metrics: metrics)
   }
 }
 
 extension Data {
   // SLF stores carriage-return separated console text alongside structured diagnostics.
-  fileprivate func value(after marker: String, until delimiter: String = "\r") -> String? {
-    guard let start = range(of: Data(marker.utf8))?.upperBound else { return nil }
-    let slice = self[start..<Swift.min(start + 8192, endIndex)]
-    guard let end = slice.range(of: Data(delimiter.utf8))?.lowerBound else { return nil }
-    return String(decoding: slice[..<end], as: UTF8.self)
+  fileprivate func collectCAS(before end: Int, into path: inout String?) -> Bool {
+    let prefix = Data("\"ValidateCAS ".utf8)
+    let delimiter = Data("/builtin ".utf8)
+    var offset = startIndex
+    while let match = range(of: prefix, in: offset..<endIndex), match.lowerBound < end {
+      offset = match.upperBound
+      let bytes = self[offset...].prefix(8192)
+      guard let stop = bytes.range(of: delimiter)?.lowerBound else { continue }
+      let current = String(decoding: bytes[..<stop], as: UTF8.self)
+      if let path, path != current { return false }
+      path = current
+    }
+    return true
   }
 
-  fileprivate func setting(_ name: String) -> String? {
-    let prefix = " export " + name
-    if let raw = value(after: prefix + "\\=") {
-      return raw.replacingOccurrences(of: #"\\(.)"#, with: "$1", options: .regularExpression)
+  // Xcode repeats settings across build steps, with both literal and shell-escaped assignments.
+  fileprivate func collect(_ name: String, before end: Int, into value: inout String?) -> Bool {
+    let prefix = Data(("export " + name).utf8)
+    var offset = startIndex
+    while let match = range(of: prefix, in: offset..<endIndex), match.lowerBound < end {
+      offset = match.upperBound
+      if match.lowerBound > startIndex,
+        ![9, 10, 13, 32, 34].contains(self[match.lowerBound - 1])
+      {
+        continue
+      }
+      let suffix = self[offset...]
+      let escaped = suffix.starts(with: "\\=".utf8)
+      guard escaped || suffix.first == 61 else { continue }
+      let bytes = suffix.dropFirst(escaped ? 2 : 1).prefix(8192)
+      guard let stop = bytes.firstIndex(of: 13) else { return false }
+      let raw = String(decoding: bytes[..<stop], as: UTF8.self)
+      let current: String
+      if escaped {
+        current = raw.replacingOccurrences(of: #"\\(.)"#, with: "$1", options: .regularExpression)
+      } else if raw.hasPrefix("\"") || raw.hasSuffix("\"") {
+        guard raw.count >= 2, raw.hasPrefix("\""), raw.hasSuffix("\"") else { return false }
+        current = String(raw.dropFirst().dropLast())
+      } else {
+        current = raw
+      }
+      if let value, value != current { return false }
+      value = current
     }
-    return value(after: prefix + "=")?.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+    return true
   }
 }

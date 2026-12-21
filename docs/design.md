@@ -29,7 +29,7 @@
 ## Flutter build summaries
 
 - Keep Flutter output and arguments unchanged. When a supervised Apple build reports no lookups on its streams, read completed Xcode activity logs from standard DerivedData. Match the cache path and a random invocation ID passed through the environment. Only decompress logs started during the command.
-- Keep the optional invocation ID and included log UUIDs in history so concurrent commands sharing a project can be distinguished. Use project and time matching in stats for untagged logs. Count each build once and prefer observed command metrics.
+- Keep the optional invocation ID and included log UUIDs in history so concurrent commands sharing a project can be distinguished. If the invocation ID is absent, require a unique untagged Flutter log in the command window, with the same cache, mapped root and exact Runner workspace. Store only a digest of this combination. Disable inference for concurrent commands sharing it. Never fall back from a conflicting ID. Count each build once. When untagged logs could duplicate stream counts in the same scope and time window, keep the stream counts only.
 
 ## Flutter IDE configuration
 

@@ -40,7 +40,15 @@ cd "$tmp/demo"
 run_build bench benchmark --ci -- flutter build ios --simulator --debug --no-pub
 # Opt in with an already installed SDK version to exercise FVM without installing it.
 if [[ -n ${XCAS_FVM_VERSION:-} ]]; then
-    run_build archive exec --ci -- fvm spawn "$XCAS_FVM_VERSION" build ipa --release --no-codesign
+    # Reproduce Xcode logs without the invocation marker while running the real SDK.
+    export XCAS_TEST_FVM="$(command -v fvm)"
+    cat >"$tmp/fvm" <<'EOF'
+#!/bin/bash
+unset XCAS_INVOCATION_ID
+exec "$XCAS_TEST_FVM" "$@"
+EOF
+    chmod +x "$tmp/fvm"
+    run_build archive exec --ci -- "$tmp/fvm" spawn "$XCAS_FVM_VERSION" build ipa --release --no-codesign
 else
     run_build archive exec --ci -- flutter build ipa --release --no-codesign --no-pub
 fi

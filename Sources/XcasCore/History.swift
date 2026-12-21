@@ -30,6 +30,12 @@ public struct Metrics: Codable {
 
 public enum BuildTool: String, Codable { case xcodebuild, flutter, other }
 
+// Absent on older records. A closed scope must never fall back to project-only matching.
+package enum FlutterScope: Codable, Equatable {
+  case workspace(String, mapping: String)
+  case closed
+}
+
 public struct Record: Codable {
   public let date: Date
   public let build: String
@@ -39,11 +45,37 @@ public struct Record: Codable {
   public let projectID: String?
   public let tool: BuildTool?
   let invocationID: UUID?
+  let flutterScope: FlutterScope?
   // Non-nil for log-derived metrics. Stream counts already cover the whole command.
   let activityIDs: Set<UUID>?
 
+  fileprivate var hasStreamMetrics: Bool { metrics.total > 0 && activityIDs == nil }
+
+  fileprivate func matches(_ activity: Record) -> Bool {
+    guard build == activity.build, date >= activity.date,
+      date.addingTimeInterval(-seconds) <= activity.date.addingTimeInterval(-activity.seconds)
+    else { return false }
+    if let id = activity.invocationID { return invocationID == id }
+    switch flutterScope {
+    case .closed: return false
+    case .workspace:
+      if let scope = activity.flutterScope { return scope == flutterScope }
+      // Without workspace evidence we can suppress a possible stream copy, never infer counts.
+      return hasStreamMetrics
+    case nil:
+      // Preserve old project-only pairs, but never assign newly scoped logs to a legacy Flutter app.
+      return tool != .flutter || activity.flutterScope == nil || hasStreamMetrics
+    }
+  }
+
   var valid: Bool {
-    if let projectID, projectID.utf8.count != 64 || !projectID.allSatisfy(\.isHexDigit) {
+    func validDigest(_ value: String) -> Bool {
+      value.utf8.count == 64 && value.allSatisfy(\.isHexDigit)
+    }
+    if let projectID, !validDigest(projectID) { return false }
+    if case .workspace(let digest, let mapping) = flutterScope,
+      !validDigest(digest) || !validDigest(mapping)
+    {
       return false
     }
     if tool == .other { return false }
@@ -54,7 +86,8 @@ public struct Record: Codable {
 
   package init(
     date: Date, build: String, seconds: Double, status: Int32, metrics: Metrics, projectID: String?,
-    tool: BuildTool, invocationID: UUID? = nil, activityIDs: Set<UUID>? = nil
+    tool: BuildTool, invocationID: UUID? = nil, activityIDs: Set<UUID>? = nil,
+    flutterScope: FlutterScope? = nil
   ) {
     self.date = date
     self.build = build
@@ -64,6 +97,7 @@ public struct Record: Codable {
     self.projectID = projectID
     self.tool = tool
     self.invocationID = invocationID
+    self.flutterScope = flutterScope
     self.activityIDs = activityIDs
   }
 }
@@ -158,31 +192,55 @@ public struct History: Encodable {
     -> [Record]
   {
     var rows = commands
-    let byProject = Dictionary(grouping: commands.indices, by: { commands[$0].projectID })
+    // Explicit prefix mappings can differ from the project selected for history filtering.
+    let byMappingOrProject = Dictionary(grouping: commands.indices) { index -> String? in
+      let command = commands[index]
+      if case .workspace(_, let mapping) = command.flutterScope { return mapping }
+      return command.projectID
+    }
     let byInvocation = Dictionary(grouping: commands.indices, by: { commands[$0].invocationID })
+    var untagged = [Int: [Record]]()
+    var ambiguous = Set<Int>()
     for activity in activities {
       let candidates: [Int]
       if let id = activity.invocationID {
         candidates = byInvocation[id] ?? []
       } else if let id = activity.projectID {
-        candidates = byProject[id] ?? []
+        candidates = byMappingOrProject[id] ?? []
       } else {
         candidates = []
       }
-      let matches = candidates.filter { index in
-        let command = commands[index]
-        return command.build == activity.build && command.date >= activity.date
-          && command.date.addingTimeInterval(-command.seconds)
-            <= activity.date.addingTimeInterval(-activity.seconds)
+      let matches = candidates.filter { commands[$0].matches(activity) }
+      // A log shared by multiple commands also rules out any other inferred match for them.
+      if activity.invocationID == nil, matches.count > 1 { ambiguous.formUnion(matches) }
+      // Do not count a possible duplicate of observed stream metrics as a separate build.
+      if activity.invocationID == nil,
+        matches.contains(where: {
+          let command = commands[$0]
+          return (command.flutterScope != nil || command.tool == .flutter)
+            && command.hasStreamMetrics
+        })
+      {
+        continue
       }
       guard matches.count == 1, let index = matches.first else {
         rows.append(activity)
         continue
       }
       let command = commands[index]
-      if command.metrics.total == 0 || command.activityIDs != nil {
+      guard !command.hasStreamMetrics else { continue }
+      if activity.invocationID == nil, command.flutterScope != nil {
+        untagged[index, default: []].append(activity)
+      } else {
         rows[index].metrics.add(activity.metrics)
       }
+    }
+    for (index, logs) in untagged {
+      guard !ambiguous.contains(index), logs.count == 1, let log = logs.first else {
+        rows.append(contentsOf: logs)
+        continue
+      }
+      rows[index].metrics.add(log.metrics)
     }
     return rows
   }

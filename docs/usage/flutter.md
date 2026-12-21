@@ -98,7 +98,7 @@ Run one command from the app directory. The `--ci` flag disables indexing.
 | FVM | `xcas exec --ci -- fvm flutter build ipa --release` |
 | Specific FVM version | `xcas exec --ci -- fvm spawn 3.44.9 build ipa --release` |
 
-Replace `3.44.9` with your Flutter version. No `-v` is required. When Flutter reports no lookups, xcas reads completed logs in standard DerivedData that match the cache path and invocation ID. If the summary is missing or incomplete, run `xcas stats` later to check for delayed logs. Restrict access to verbose logs when using `-v`.
+Replace `3.44.9` with your Flutter version. No `-v` is required. When Flutter reports no lookups, xcas reads completed logs in standard DerivedData that match the cache path and invocation ID. If the ID is missing, xcas requires a single log within the command interval matching the cache, mapping root and the app’s `ios/Runner.xcworkspace` or `macos/Runner.xcworkspace`. Overlapping xcas builds with the same scope disable this inference. If the summary is missing or incomplete, run `xcas stats` later to check for delayed logs. Restrict access to verbose logs when using `-v`.
 
 ### Load settings before an existing script
 

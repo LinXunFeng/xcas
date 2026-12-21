@@ -98,7 +98,7 @@ xcas exec --root ../.. --dry-run -- flutter build ios
 | FVM | `xcas exec --ci -- fvm flutter build ipa --release` |
 | FVM 指定版本 | `xcas exec --ci -- fvm spawn 3.44.9 build ipa --release` |
 
-把 `3.44.9` 换成项目版本。无需添加 `-v`。Flutter 没有输出查询统计时，xcas 从默认 DerivedData 中读取已完成且缓存路径和调用 ID 匹配的 Xcode 日志。摘要缺失或不完整时，稍后运行 `xcas stats` 可补查。加 `-v` 可查看详细日志，注意限制访问权限。
+把 `3.44.9` 换成项目版本。无需添加 `-v`。Flutter 没有输出查询统计时，xcas 从默认 DerivedData 中读取已完成的 Xcode 日志，优先匹配缓存路径和调用 ID。仅当日志缺少调用 ID 时，才按构建时段、缓存路径、映射根目录和当前应用的 `ios/Runner.xcworkspace` 或 `macos/Runner.xcworkspace` 匹配唯一日志。同一范围内并发构建时不做推断。摘要缺失或不完整时，稍后运行 `xcas stats` 可补查。加 `-v` 可查看详细日志，注意限制访问权限。
 
 ### 需要保留原脚本时，先加载环境变量
 

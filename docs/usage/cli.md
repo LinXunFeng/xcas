@@ -55,7 +55,7 @@ Each JSON response contains `schemaVersion: 1`, `command` and either `data` or `
 
 `stats` automatically imports completed Xcode builds from `.xcactivitylog` files under `~/Library/Developer/Xcode/DerivedData` when the CAS path matches `<Xcode build ID>/CAS` in the active xcas store. Custom DerivedData locations and missing or unrecognized logs are skipped. Only sanitized records are saved, keyed by log ID.
 
-Imported durations cover the Xcode build. Status 0 means success or warnings and 1 means an error. Match a single enclosing command by Xcode build ID and invocation ID, or by project when the invocation ID is absent. Keep its duration, exit status and any stream counts. Add late logs only once. Builds without summaries contribute no lookups. Hits describe reuse in this cache and cannot quantify additional time saved.
+Imported durations cover the Xcode build. Status 0 means success or warnings and 1 means an error. Match a single enclosing command by Xcode build ID and invocation ID, or by project when the ID is absent and both legacy records lack a matching scope. Do not assign new workspace-scoped logs to older Flutter commands that lack workspace information. Native builds selecting the same mapped Runner also participate in overlap detection. For new Flutter commands, an untagged log must uniquely match the cache path, mapping root and app workspace. Keep its duration, exit status and any stream counts. Add late logs only once. Builds without summaries contribute no lookups. Hits describe reuse in this cache and cannot quantify additional time saved.
 
 Stats cover all matching recorded builds, including failures. The default limit of 20 only caps recent rows. Use 0 for totals only. `hitRate` is hits divided by observed lookups (0–1), omitted when unknown. Dates use ISO 8601, durations use seconds and cache sizes use allocated bytes rounded to KiB. `skipped` counts unreadable files before filtering. Older records lack a project ID and are excluded by `--current-project`. Changing the mapping root changes the ID.
 
@@ -72,7 +72,7 @@ xcas cache clean --build 27A9275 --yes
 xcas cache prune
 ```
 
-The default store is `~/Library/Caches/xcas/<Xcode build ID>/CAS`. Set `XCAS_HOME` to a dedicated absolute local directory to change the parent. Use separate stores for different trust boundaries. History stores timing, Xcode build ID, exit status, cache counts, tool family, optional invocation and log UUIDs, and a SHA-256 digest of the mapping root. It excludes arguments, paths and build logs.
+The default store is `~/Library/Caches/xcas/<Xcode build ID>/CAS`. Set `XCAS_HOME` to a dedicated absolute local directory to change the parent. Use separate stores for different trust boundaries. History stores timing, Xcode build ID, exit status, cache counts, tool family, optional invocation and log UUIDs, and SHA-256 digests of the mapping root and Flutter matching scope. It excludes arguments, paths and build logs.
 
 `clean` targets the selected Xcode build by default. `prune` targets every other build ID. Both preview unless given `--yes`. Stop external users of the cache first, including Xcode and shells using exported settings. The wrapper lock cannot track them. Cleanup leaves build products and history alone.
 
