@@ -68,8 +68,8 @@ From the Flutter app directory, prefix your command with `xcas exec --`.
 | --- | --- |
 | Run | `xcas exec -- flutter run` |
 | Run with FVM | `xcas exec -- fvm flutter run` |
-| Build for the iOS Simulator | `xcas exec -- flutter build ios --simulator --debug -v` |
-| Build for macOS with FVM | `xcas exec -- fvm flutter build macos --release -v` |
+| Build for the iOS Simulator | `xcas exec -- flutter build ios --simulator --debug` |
+| Build for macOS with FVM | `xcas exec -- fvm flutter build macos --release` |
 
 - **Check hits** with `xcas stats --current-project` after a native build. No `-v` is required. Dart hot reload alone creates no Xcode build.
 - **Monorepos** use automatic `melos.yaml` or Dart workspace discovery. From `apps/mobile`, preview an explicit root as shown below. Remove `--dry-run` to build.
@@ -98,7 +98,7 @@ Run one command from the app directory. The `--ci` flag disables indexing.
 | FVM | `xcas exec --ci -- fvm flutter build ipa --release` |
 | Specific FVM version | `xcas exec --ci -- fvm spawn 3.44.9 build ipa --release` |
 
-Replace `3.44.9` with your Flutter version. Check the duration, exit code and cache hits after the build. Restrict access to verbose logs when using `-v`.
+Replace `3.44.9` with your Flutter version. No `-v` is required. When Flutter reports no lookups, xcas reads completed logs in standard DerivedData that match the cache path and invocation ID. If the summary is missing or incomplete, run `xcas stats` later to check for delayed logs. Restrict access to verbose logs when using `-v`.
 
 ### Load settings before an existing script
 

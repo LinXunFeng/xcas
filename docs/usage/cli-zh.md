@@ -19,7 +19,7 @@ XCAS_LANG=en xcas stats
 
 ```sh
 xcas exec -- flutter run
-xcas exec -- fvm flutter build ios --simulator --debug -v
+xcas exec -- fvm flutter build ios --simulator --debug
 xcas exec --ci -- fvm spawn 3.44.9 build ipa --release
 xcas exec --diagnostics -- xcodebuild -workspace App.xcworkspace -scheme App build
 xcas exec --root ../.. --dry-run -- flutter build ios
@@ -29,7 +29,7 @@ xcas exec -- react-native run-ios
 - 默认依次查找包含当前目录的 Jenkins `WORKSPACE`、带 melos.yaml 或 Dart workspace 声明的上级目录、最近的 Git 工作目录、当前目录。用 `--root` 手动指定各份代码相对布局一致的根目录。映射根路径不支持等号、美元符号和换行。
 - 保留 Xcode 按工作区隔离 DerivedData 的默认设置。也可以在指定 scheme 时，为每个工作目录传不同的 `-derivedDataPath`。并发任务各用一份代码，独立维护 Flutter 构建目录、Pods 和生成文件。
 - `--ci` 关闭索引，`--diagnostics` 开启缓存诊断，`--dry-run` 只预览配置。常规构建优先保留已有的 xcodebuild 参数和 Flutter 环境变量。
-- 交互式 Flutter 命令直接接管终端。原生命令和启用缓存的 Flutter 构建会实时转发输出，在标准错误中报告耗时、退出码和观测到的命中数。Flutter 可用 `-v` 显示 Xcode 汇总。日志缺失时显示 `cache n/a`。详细日志可能包含敏感构建配置，请控制 CI 日志的访问权限。
+- 交互式 Flutter 命令直接接管终端。原生命令和启用缓存的 Flutter 构建会实时转发输出，在标准错误中报告耗时、退出码和观测到的命中数。Flutter 隐藏汇总时，xcas 会读取默认 DerivedData 中匹配的 Xcode 活动日志。零命中显示为 `0/N`，未观测到查询时显示「无缓存命中数据」。详细日志可能包含敏感构建配置，请控制 CI 日志的访问权限。
 
 ## 项目配置
 
@@ -55,7 +55,7 @@ JSON 响应包含 `schemaVersion: 1`、`command` 和 `data` 或 `error`。doctor
 
 `stats` 自动读取 `~/Library/Developer/Xcode/DerivedData` 下已完成的 Xcode 构建日志（`.xcactivitylog`），仅导入使用当前 xcas 存储目录下 `<Xcode 构建编号>/CAS` 的构建。自定义 DerivedData 路径、缺失或无法识别的日志不在导入范围内。首次读取后只保存脱敏的构建记录，按日志 ID 去重。
 
-导入的耗时只覆盖 Xcode 构建，状态 0 表示成功或有警告，1 表示错误。同一项目和 Xcode 版本下，如果只有一条命令记录的执行时间包含该构建，则保留命令的耗时和退出码，只补缺失的统计。没有汇总的构建不参与命中率计算。命中率反映该缓存目录的使用情况，无法据此推算额外节省的时间。
+导入的耗时只覆盖 Xcode 构建，状态 0 表示成功或有警告，1 表示错误。按 Xcode 构建编号、调用 ID 和时间范围匹配唯一的命令记录。缺少调用 ID 时按项目匹配。保留命令耗时、退出码和已输出的统计，延迟写入的日志只补计一次。没有汇总的构建不参与命中率计算。命中率反映该缓存目录的使用情况，无法据此推算额外节省的时间。
 
 统计包括所有匹配的成功和失败构建，默认只展示最近 20 条明细。用 `--limit 0` 仅查看汇总。`hitRate` 为总命中数除以总查询数，取值 0 到 1，缺少观测时省略。日期采用 ISO 8601，耗时单位为秒，缓存占用按 KiB 计量后换算为字节。`skipped` 统计筛选前无法读取的文件数。旧记录没有项目标识，使用 `--current-project` 时会排除。改变映射根目录会改变项目标识。
 
@@ -72,7 +72,7 @@ xcas cache clean --build 27A9275 --yes
 xcas cache prune
 ```
 
-默认存储路径为 `~/Library/Caches/xcas/<Xcode 构建编号>/CAS`。可用 `XCAS_HOME` 指定专用本地绝对目录。不同信任级别的项目应使用不同缓存。历史记录包含时间、耗时、Xcode 构建编号、退出码、命中统计、工具类型和映射根目录的 SHA-256 摘要，不保存命令参数、路径原文或日志。
+默认存储路径为 `~/Library/Caches/xcas/<Xcode 构建编号>/CAS`。可用 `XCAS_HOME` 指定专用本地绝对目录。不同信任级别的项目应使用不同缓存。历史记录包含时间、耗时、Xcode 构建编号、退出码、命中统计、工具类型、可选的调用及日志 UUID 和映射根目录的 SHA-256 摘要，不保存命令参数、路径原文或日志。
 
 `clean` 默认针对当前 Xcode 构建编号，`prune` 针对其余所有编号。两者默认只预览，加 `--yes` 才会删除。先停止直接使用缓存的 Xcode 和已导入变量的外部脚本，工具的锁无法跟踪这些进程。清理保留构建产物和历史记录。
 
@@ -80,7 +80,7 @@ xcas cache prune
 
 ```sh
 xcas benchmark -- xcodebuild -scheme App -destination 'platform=macOS' build
-xcas benchmark --ci -- flutter build ios --debug --simulator -v
+xcas benchmark --ci -- flutter build ios --debug --simulator
 ```
 
 请从未加载 xcas 环境变量的 Shell 启动，移除 `XCODE_XCCONFIG_FILE` 和自定义缓存或构建目录参数。使用独立的测试工作目录，确保构建脚本可信且适合重复跑。工具连续执行三轮，遇到失败即停止。第一轮关闭 CAS，后两轮使用同一个新建的临时 CAS。原生构建使用临时 DerivedData。Flutter 通过 OBJROOT 和 SYMROOT 隔离中间产物，仍会写入常规 Flutter 构建产物。SDK 模块、依赖下载和 Dart 产物可能已预热，各轮任务数也可能不同。请结合多轮耗时与任务数评估收益，命中率不能直接换算成整体加速比例。

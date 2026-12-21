@@ -177,7 +177,7 @@ func help(for topic: Operation?, language: Language = .current) -> String {
 
       Examples:
         xcas benchmark -- xcodebuild -scheme App build
-        xcas benchmark --ci -- flutter build ios --debug --simulator -v
+        xcas benchmark --ci -- flutter build ios --debug --simulator
 
       \(pubNote)
       """,
@@ -196,7 +196,7 @@ func help(for topic: Operation?, language: Language = .current) -> String {
 
       示例：
         xcas benchmark -- xcodebuild -scheme App build
-        xcas benchmark --ci -- flutter build ios --debug --simulator -v
+        xcas benchmark --ci -- flutter build ios --debug --simulator
 
       \(pubNote)
       """)

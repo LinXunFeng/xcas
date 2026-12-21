@@ -9,6 +9,11 @@ public struct Metrics: Codable {
     self.total = total
   }
 
+  package mutating func add(_ other: Metrics) {
+    hits += other.hits
+    total += other.total
+  }
+
   package mutating func read(_ line: String) {
     // Per-task remarks repeat a single lookup. Only trust Xcode's summary.
     guard let note = line.range(of: "note: ") else { return }
@@ -33,6 +38,9 @@ public struct Record: Codable {
   public fileprivate(set) var metrics: Metrics
   public let projectID: String?
   public let tool: BuildTool?
+  let invocationID: UUID?
+  // Non-nil for log-derived metrics. Stream counts already cover the whole command.
+  let activityIDs: Set<UUID>?
 
   var valid: Bool {
     if let projectID, projectID.utf8.count != 64 || !projectID.allSatisfy(\.isHexDigit) {
@@ -46,7 +54,7 @@ public struct Record: Codable {
 
   package init(
     date: Date, build: String, seconds: Double, status: Int32, metrics: Metrics, projectID: String?,
-    tool: BuildTool
+    tool: BuildTool, invocationID: UUID? = nil, activityIDs: Set<UUID>? = nil
   ) {
     self.date = date
     self.build = build
@@ -55,6 +63,8 @@ public struct Record: Codable {
     self.metrics = metrics
     self.projectID = projectID
     self.tool = tool
+    self.invocationID = invocationID
+    self.activityIDs = activityIDs
   }
 }
 
@@ -107,8 +117,11 @@ public struct History: Encodable {
         supervised.append(row)
       }
     }
+    // Summaries already included by exec must survive log rotation. Import only additional logs.
+    let included = Set(supervised.flatMap { $0.activityIDs ?? [] })
+    for id in included { imported.removeValue(forKey: id) }
     if let derivedData {
-      ActivityLog.scan(derivedData, base: base, known: Set(imported.keys)) { id, row in
+      ActivityLog.scan(derivedData, base: base, known: included.union(imported.keys)) { id, row in
         imported[id] = row
         // A read-only store can still report the current observations.
         try? Store(base: base, build: row.build).record(row, activityID: id)
@@ -123,8 +136,7 @@ public struct History: Encodable {
         continue
       }
       seconds += row.seconds
-      metrics.hits += row.metrics.hits
-      metrics.total += row.metrics.total
+      metrics.add(row.metrics)
       builds += 1
       if row.status != 0 { failures += 1 }
       if row.metrics.total > 0 { observed += 1 }
@@ -146,11 +158,16 @@ public struct History: Encodable {
     -> [Record]
   {
     var rows = commands
-    let indices = Dictionary(grouping: commands.indices, by: { commands[$0].projectID })
+    let byProject = Dictionary(grouping: commands.indices, by: { commands[$0].projectID })
+    let byInvocation = Dictionary(grouping: commands.indices, by: { commands[$0].invocationID })
     for activity in activities {
-      guard let id = activity.projectID, let candidates = indices[id] else {
-        rows.append(activity)
-        continue
+      let candidates: [Int]
+      if let id = activity.invocationID {
+        candidates = byInvocation[id] ?? []
+      } else if let id = activity.projectID {
+        candidates = byProject[id] ?? []
+      } else {
+        candidates = []
       }
       let matches = candidates.filter { index in
         let command = commands[index]
@@ -162,9 +179,9 @@ public struct History: Encodable {
         rows.append(activity)
         continue
       }
-      if commands[index].metrics.total == 0 {
-        rows[index].metrics.hits += activity.metrics.hits
-        rows[index].metrics.total += activity.metrics.total
+      let command = commands[index]
+      if command.metrics.total == 0 || command.activityIDs != nil {
+        rows[index].metrics.add(activity.metrics)
       }
     }
     return rows

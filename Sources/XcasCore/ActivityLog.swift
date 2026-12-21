@@ -1,7 +1,17 @@
 import Foundation
 import zlib
 
-enum ActivityLog {
+package struct ActivityLog {
+  private let id: UUID
+  private let project: URL
+  private let interval: DateInterval
+  private let status: Int32
+  private let summary: Summary
+
+  package static let derivedData = files.homeDirectoryForCurrentUser.appendingPathComponent(
+    "Library/Developer/Xcode/DerivedData")
+  package static let invocationKey = "XCAS_INVOCATION_ID"
+
   private struct Manifest: Decodable {
     let logs: [String: Entry]
     struct Entry: Decodable {
@@ -15,8 +25,52 @@ enum ActivityLog {
     }
   }
 
+  // Filter the manifest before decompressing logs. Concurrent builds can share a cache and root.
+  package static func metrics(
+    in directory: URL = derivedData, during interval: ClosedRange<Date>, cache: String,
+    invocationID: UUID
+  ) -> (metrics: Metrics, ids: Set<UUID>) {
+    var metrics = Metrics()
+    var ids = Set<UUID>()
+    visit(directory, during: interval, known: []) { log in
+      let result = log.summary
+      guard result.invocationID == invocationID, result.path == cache else { return }
+      ids.insert(log.id)
+      metrics.add(result.metrics)
+    }
+    return (metrics, ids)
+  }
+
   static func scan(
     _ derivedData: URL, base: URL, known: Set<UUID>, receive: (UUID, Record) -> Void
+  ) {
+    visit(derivedData, known: known) { log in
+      let result = log.summary
+      let domain = URL(fileURLWithPath: result.path, isDirectory: true).standardizedFileURL
+        .deletingLastPathComponent()
+      let build = domain.lastPathComponent
+      guard result.path.hasSuffix("/CAS"), Toolchain.validBuildID(build),
+        domain.deletingLastPathComponent().path == base.standardizedFileURL.path
+      else { return }
+      let record = Record(
+        date: log.interval.end, build: build, seconds: log.interval.duration,
+        status: log.status, metrics: result.metrics,
+        projectID: result.projectID ?? workspaceID(log.project), tool: .xcodebuild,
+        invocationID: result.invocationID)
+      if record.valid { receive(log.id, record) }
+    }
+  }
+
+  private struct Summary {
+    let path: String
+    let projectID: String?
+    let invocationID: UUID?
+    let metrics: Metrics
+  }
+
+  private static func visit(
+    _ derivedData: URL, during window: ClosedRange<Date>? = nil, known: Set<UUID>,
+    receive: (ActivityLog) -> Void
   ) {
     let projects = try? files.contentsOfDirectory(
       at: derivedData, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
@@ -32,16 +86,18 @@ enum ActivityLog {
           let end = entry.timeStoppedRecording, start > 0, end >= start,
           let status = entry.primaryObservable?.highLevelStatus, ["S", "W", "E"].contains(status)
         else { continue }
+        let interval = DateInterval(
+          start: Date(timeIntervalSinceReferenceDate: start), duration: end - start)
+        if let window, interval.start < window.lowerBound || interval.end > window.upperBound {
+          continue
+        }
         let file = logs.appendingPathComponent(id + ".xcactivitylog")
-        guard let result = parse(file, base: base) else { continue }
-        let record = Record(
-          date: Date(timeIntervalSinceReferenceDate: end), build: result.build,
-          seconds: end - start,
-          status: status == "E" ? 1 : 0, metrics: result.metrics,
-          projectID: result.projectID ?? workspaceID(project), tool: .xcodebuild)
-        guard record.valid else { continue }
+        guard let result = parse(file) else { continue }
         seen.insert(uuid)
-        receive(uuid, record)
+        receive(
+          ActivityLog(
+            id: uuid, project: project, interval: interval,
+            status: status == "E" ? 1 : 0, summary: result))
       }
     }
   }
@@ -60,15 +116,14 @@ enum ActivityLog {
     return try? Project(directory: folder, environment: [:]).projectID
   }
 
-  private static func parse(_ file: URL, base: URL) -> (
-    build: String, projectID: String?, metrics: Metrics
-  )? {
+  private static func parse(_ file: URL) -> Summary? {
     guard (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
       let stream = gzopen(file.path, "rb")
     else { return nil }
     defer { gzclose(stream) }
     var path: String?
     var mapping: String?
+    var invocationID: UUID?
     var metrics = Metrics()
     var data = Data()
     var buffer = [UInt8](repeating: 0, count: 65536)
@@ -91,6 +146,9 @@ enum ActivityLog {
           ?? data.value(after: "\"ValidateCAS ", until: "/builtin ")
       }
       if mapping == nil { mapping = data.setting("CLANG_OTHER_PREFIX_MAPPINGS") }
+      if invocationID == nil {
+        invocationID = data.setting(invocationKey).flatMap(UUID.init(uuidString:))
+      }
       var offset = 0
       while let match = data.range(of: note, in: offset..<data.endIndex), match.lowerBound < end {
         offset = match.upperBound
@@ -105,22 +163,14 @@ enum ActivityLog {
     // A truncated gzip stream can return zero bytes before the trailer arrives.
     var error: Int32 = 0
     gzerror(stream, &error)
-    guard error == Z_OK, let path, path.hasPrefix("/"), path.hasSuffix("/CAS") else { return nil }
-    let domain = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
-      .deletingLastPathComponent()
-    guard domain.deletingLastPathComponent().path == base.standardizedFileURL.path else {
-      return nil
-    }
-    let build = domain.lastPathComponent
-    guard Toolchain.validBuildID(build) else { return nil }
-
+    guard error == Z_OK, let path, path.hasPrefix("/") else { return nil }
     var projectID: String?
     if let mapping, mapping.hasPrefix("/"), mapping.hasSuffix("=/^wt") {
       let root = String(mapping.dropLast(5)).replacingOccurrences(
         of: #"\\(.)"#, with: "$1", options: .regularExpression)
       projectID = Project.identifier(root)
     }
-    return (build, projectID, metrics)
+    return Summary(path: path, projectID: projectID, invocationID: invocationID, metrics: metrics)
   }
 }
 

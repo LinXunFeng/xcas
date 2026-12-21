@@ -174,8 +174,7 @@ func execute(_ input: [String], passthrough target: String?, report: Report) thr
     let history = try History(
       base: Store.location(), limit: options.limit, build: options.build,
       projectID: options.currentProject ? options.project().projectID : nil,
-      derivedData: files.homeDirectoryForCurrentUser.appendingPathComponent(
-        "Library/Developer/Xcode/DerivedData"))
+      derivedData: ActivityLog.derivedData)
     if report.json {
       try report.send(history)
     } else {

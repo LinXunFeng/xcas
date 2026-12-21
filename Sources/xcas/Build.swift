@@ -53,7 +53,10 @@ func run(
   let process = Process()
   process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
   process.arguments = args
-  process.environment = env
+  let invocationID = tool == .flutter ? UUID() : nil
+  var child = env
+  if let invocationID { child[ActivityLog.invocationKey] = invocationID.uuidString }
+  process.environment = child
   let out = Stream()
   let err = Stream()
   process.standardOutput = out.pipe
@@ -80,13 +83,23 @@ func run(
   err.forward(to: .standardError, group: group)
   process.waitUntilExit()
   group.wait()
-  let metrics = Metrics(
-    hits: out.metrics.hits + err.metrics.hits, total: out.metrics.total + err.metrics.total)
+  let finished = Date()
+  let seconds = ProcessInfo.processInfo.systemUptime - start
+  var metrics = out.metrics
+  metrics.add(err.metrics)
+  var activityIDs: Set<UUID>?
+  if metrics.total == 0, let invocationID,
+    let cache = env["FLUTTER_XCODE_COMPILATION_CACHE_CAS_PATH"]
+  {
+    (metrics, activityIDs) = ActivityLog.metrics(
+      during: finished.addingTimeInterval(-seconds)...finished, cache: cache,
+      invocationID: invocationID)
+  }
   return Record(
-    date: Date(), build: build, seconds: ProcessInfo.processInfo.systemUptime - start,
+    date: finished, build: build, seconds: seconds,
     status: process.terminationStatus + (process.terminationReason == .exit ? 0 : 128),
     metrics: metrics, projectID: projectID,
-    tool: tool)
+    tool: tool, invocationID: invocationID, activityIDs: activityIDs)
 }
 
 // Preserve the terminal and signal behavior when forwarding commands.

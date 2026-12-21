@@ -26,6 +26,11 @@
 - Keep benchmarks separate from ordinary history. Do not infer savings from hit counts. Building a GUI and changing global IDE or Jenkins settings are outside this change.
 - Import completed Xcode build activity logs from standard DerivedData during stats. Require the exact managed CAS path, count only Xcode summary notes, and retain builds without a summary as unobserved. Deduplicate by log ID and supplement matching supervised builds without counting them twice. Preserve filtering, JSON, and interactive launch behavior.
 
+## Flutter build summaries
+
+- Keep Flutter output and arguments unchanged. When a supervised Apple build reports no lookups on its streams, read completed Xcode activity logs from standard DerivedData. Match the cache path and a random invocation ID passed through the environment. Only decompress logs started during the command.
+- Keep the optional invocation ID and included log UUIDs in history so concurrent commands sharing a project can be distinguished. Use project and time matching in stats for untagged logs. Count each build once and prefer observed command metrics.
+
 ## Flutter IDE configuration
 
 - Run `xcas flutter init` in the app root to create **Flutter (xcas)** for both editors. Select one with `--vscode` or `--android-studio`. Repeating the command refreshes generated settings without adding a second entry.

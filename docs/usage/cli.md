@@ -19,7 +19,7 @@ Place xcas options before `--` and the executable and its arguments after it. Ge
 
 ```sh
 xcas exec -- flutter run
-xcas exec -- fvm flutter build ios --simulator --debug -v
+xcas exec -- fvm flutter build ios --simulator --debug
 xcas exec --ci -- fvm spawn 3.44.9 build ipa --release
 xcas exec --diagnostics -- xcodebuild -workspace App.xcworkspace -scheme App build
 xcas exec --root ../.. --dry-run -- flutter build ios
@@ -29,7 +29,7 @@ xcas exec -- react-native run-ios
 - The mapping root defaults to a containing Jenkins `WORKSPACE`, an ancestor with melos.yaml or a Dart workspace declaration, the nearest Git checkout, then the working directory. Use `--root` to choose a containing directory with the same relative layout in every checkout. Mapping roots containing `=`, `$` or newlines are unsupported.
 - Keep Xcode's per-workspace DerivedData default or pass a unique `-derivedDataPath` per checkout with a scheme. xcas preserves explicit settings and paths. Never share a writable build directory between concurrent jobs. Keep Flutter build directories, Pods and generated files separate too.
 - `--ci` disables indexing. `--diagnostics` enables extra cache remarks. `--dry-run` shows settings without launching a build. Existing xcodebuild assignments and Flutter environment overrides win in normal builds.
-- Interactive Flutter commands take over the terminal. Native commands and cache-enabled Flutter builds stream output and report elapsed time, status and observed cache hits on stderr. Use `-v` for Flutter builds to expose Xcode summaries. Quiet builds may show `cache n/a`. Verbose logs may contain sensitive build settings. Protect CI output.
+- Interactive Flutter commands take over the terminal. Native commands and cache-enabled Flutter builds stream output and report elapsed time, status and observed cache hits on stderr. If Flutter hides the summary, xcas checks matching Xcode activity logs in standard DerivedData. A measured zero appears as `0/N`. Missing lookups appear as `cache n/a`. Verbose logs may contain sensitive build settings. Protect CI output.
 
 ## Project settings
 
@@ -55,7 +55,7 @@ Each JSON response contains `schemaVersion: 1`, `command` and either `data` or `
 
 `stats` automatically imports completed Xcode builds from `.xcactivitylog` files under `~/Library/Developer/Xcode/DerivedData` when the CAS path matches `<Xcode build ID>/CAS` in the active xcas store. Custom DerivedData locations and missing or unrecognized logs are skipped. Only sanitized records are saved, keyed by log ID.
 
-Imported durations cover the Xcode build. Status 0 means success or warnings and 1 means an error. When exactly one command for the same project and Xcode build ID spans the build, its duration and exit status take precedence. Only missing metrics are filled in. Builds without summaries contribute no lookups. Hits describe reuse in this cache and cannot quantify additional time saved.
+Imported durations cover the Xcode build. Status 0 means success or warnings and 1 means an error. Match a single enclosing command by Xcode build ID and invocation ID, or by project when the invocation ID is absent. Keep its duration, exit status and any stream counts. Add late logs only once. Builds without summaries contribute no lookups. Hits describe reuse in this cache and cannot quantify additional time saved.
 
 Stats cover all matching recorded builds, including failures. The default limit of 20 only caps recent rows. Use 0 for totals only. `hitRate` is hits divided by observed lookups (0–1), omitted when unknown. Dates use ISO 8601, durations use seconds and cache sizes use allocated bytes rounded to KiB. `skipped` counts unreadable files before filtering. Older records lack a project ID and are excluded by `--current-project`. Changing the mapping root changes the ID.
 
@@ -72,7 +72,7 @@ xcas cache clean --build 27A9275 --yes
 xcas cache prune
 ```
 
-The default store is `~/Library/Caches/xcas/<Xcode build ID>/CAS`. Set `XCAS_HOME` to a dedicated absolute local directory to change the parent. Use separate stores for different trust boundaries. History stores timing, Xcode build ID, exit status, cache counts, tool family and a SHA-256 digest of the mapping root. It excludes arguments, paths and build logs.
+The default store is `~/Library/Caches/xcas/<Xcode build ID>/CAS`. Set `XCAS_HOME` to a dedicated absolute local directory to change the parent. Use separate stores for different trust boundaries. History stores timing, Xcode build ID, exit status, cache counts, tool family, optional invocation and log UUIDs, and a SHA-256 digest of the mapping root. It excludes arguments, paths and build logs.
 
 `clean` targets the selected Xcode build by default. `prune` targets every other build ID. Both preview unless given `--yes`. Stop external users of the cache first, including Xcode and shells using exported settings. The wrapper lock cannot track them. Cleanup leaves build products and history alone.
 
@@ -80,7 +80,7 @@ The default store is `~/Library/Caches/xcas/<Xcode build ID>/CAS`. Set `XCAS_HOM
 
 ```sh
 xcas benchmark -- xcodebuild -scheme App -destination 'platform=macOS' build
-xcas benchmark --ci -- flutter build ios --debug --simulator -v
+xcas benchmark --ci -- flutter build ios --debug --simulator
 ```
 
 Start in a fresh shell without exported xcas settings, `XCODE_XCCONFIG_FILE`, cache or build directory overrides. Use a disposable checkout with trusted, repeatable build scripts. Each command runs three times and stops on failure. The baseline disables caching. The cold and warm runs share a new temporary CAS. Native builds use temporary DerivedData. Flutter respecifies OBJROOT and SYMROOT for temporary intermediates but still writes normal Flutter products. Xcode SDK modules, package downloads and Dart outputs may already be warm. Task counts can differ. Compare repeated timings alongside the counts. A high hit rate does not measure end-to-end speedup.

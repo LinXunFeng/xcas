@@ -68,8 +68,8 @@
 | --- | --- |
 | 运行 | `xcas exec -- flutter run` |
 | 用 FVM 运行 | `xcas exec -- fvm flutter run` |
-| 构建 iOS 模拟器版本 | `xcas exec -- flutter build ios --simulator --debug -v` |
-| 用 FVM 构建 macOS 版本 | `xcas exec -- fvm flutter build macos --release -v` |
+| 构建 iOS 模拟器版本 | `xcas exec -- flutter build ios --simulator --debug` |
+| 用 FVM 构建 macOS 版本 | `xcas exec -- fvm flutter build macos --release` |
 
 - **查看命中次数**：运行 `xcas stats --current-project`，无需加 `-v`。只触发 Dart 热重载不会产生新的 Xcode 构建。
 - **多包仓库**：xcas 会查找 `melos.yaml` 或 Dart workspace。若应用在 `apps/mobile`，可用以下命令指定仓库根目录并预览配置。去掉 `--dry-run` 即可构建。
@@ -98,7 +98,7 @@ xcas exec --root ../.. --dry-run -- flutter build ios
 | FVM | `xcas exec --ci -- fvm flutter build ipa --release` |
 | FVM 指定版本 | `xcas exec --ci -- fvm spawn 3.44.9 build ipa --release` |
 
-把 `3.44.9` 换成项目版本。构建结束后查看耗时、退出码和命中次数。加 `-v` 可查看详细日志，注意限制访问权限。
+把 `3.44.9` 换成项目版本。无需添加 `-v`。Flutter 没有输出查询统计时，xcas 从默认 DerivedData 中读取已完成且缓存路径和调用 ID 匹配的 Xcode 日志。摘要缺失或不完整时，稍后运行 `xcas stats` 可补查。加 `-v` 可查看详细日志，注意限制访问权限。
 
 ### 需要保留原脚本时，先加载环境变量
 
