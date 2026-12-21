@@ -18,6 +18,7 @@ install_xcas() (
     echo "Cannot replace a directory with xcas" >&2
     exit 1
   fi
+  /usr/bin/xattr -w com.linxunfeng.xcas.installer @VERSION@ xcas
   mv -f xcas "$dir/xcas"
   echo 'Installed xcas @VERSION@ in ~/.local/bin'
 )

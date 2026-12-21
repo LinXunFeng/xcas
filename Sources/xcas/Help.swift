@@ -34,6 +34,9 @@ func help(for topic: Operation?, language: Language = .current) -> String {
       cache clean       Preview removal of the current Xcode build's cache
       cache prune       Preview removal of all other Xcode builds' caches
 
+    Maintenance:
+      update [--check]  Upgrade xcas or check for updates
+
     Options:
       -h, --help        Show help (try xcas exec --help or xcas cache --help)
       --version         Print the installed version
@@ -74,6 +77,9 @@ func help(for topic: Operation?, language: Language = .current) -> String {
       cache clean       预览清理当前 Xcode 构建版本的缓存
       cache prune       预览清理其他 Xcode 构建版本的缓存
 
+    维护：
+      update [--check]  升级 xcas 或检查新版本
+
     选项：
       -h, --help        显示帮助，如 xcas exec --help 或 xcas cache --help
       --version         显示版本号
@@ -110,6 +116,20 @@ func help(for topic: Operation?, language: Language = .current) -> String {
     如需只检查不修复，在 Flutter 命令末尾加 --no-pub，或在 -- 前加 --dry-run 预览。
     """)
   switch topic {
+  case .update:
+    return language.text(
+      """
+      Usage: xcas update [--check]
+
+      Check GitHub for the latest stable release. With --check, only show versions.
+      Upgrade the active Homebrew or shell installation. Rebuild source installs manually.
+      """,
+      """
+      用法： xcas update [--check]
+
+      查询 GitHub 最新稳定版。加 --check 只显示版本，不安装。
+      升级当前使用的 Homebrew 或脚本安装版本。源码安装请自行重新构建。
+      """)
   case .exec:
     return language.text(
       """

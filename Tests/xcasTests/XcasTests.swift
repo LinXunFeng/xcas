@@ -31,7 +31,7 @@ final class XcasTests: XCTestCase {
     for command in [
       "exec", "benchmark", "doctor", "status", "config", "stats", "env", "init", "rollback",
       "cache", "cache clean", "cache size", "cache prune", "flutter", "flutter init",
-      "flutter rollback",
+      "flutter rollback", "update",
     ] {
       let args = command.components(separatedBy: " ")
       for flag in ["-h", "--help"] {

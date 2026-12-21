@@ -20,6 +20,7 @@ grep -Fq "sha256 \"$(shasum -a 256 "$dist/xcas-macos.tar.gz" | cut -d ' ' -f1)\"
 XCAS_PASSTHROUGH=/bin/echo sh <"$dist/install.sh"
 installed="$HOME/.local/bin/xcas"
 cmp "$dist/xcas" "$installed"
+test "$(/usr/bin/xattr -p com.linxunfeng.xcas.installer "$installed")" = "$version"
 echo old >"$installed"
 if corrupt=yes sh <"$dist/install.sh" >"$tmp/result" 2>&1; then exit 1; fi
 grep -q FAILED "$tmp/result"

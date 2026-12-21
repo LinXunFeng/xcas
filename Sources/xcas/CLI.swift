@@ -8,7 +8,7 @@ enum Operation: String {
   case exec, config, doctor, status, stats, env, flutter
   case version = "--version"
   case initialize = "init"
-  case rollback, cache, benchmark, help
+  case rollback, cache, benchmark, update, help
 }
 
 struct Options {
@@ -51,6 +51,10 @@ struct Options {
     }
     operation = command
     if operation == .cache { return }
+    if operation == .update {
+      guard args.isEmpty || args == ["--check"] else { throw Failure.unexpectedArguments }
+      return
+    }
     if operation == .flutter {
       flutterSetup = try FlutterSetup(args)
       if flutterSetup != .rollback && !files.fileExists(atPath: "pubspec.yaml") {
@@ -164,6 +168,8 @@ func execute(_ input: [String], passthrough target: String?, report: Report) thr
   }
 
   switch options.operation {
+  case .update:
+    try update(checkOnly: !options.args.isEmpty)
   case .version:
     print("xcas \(cliVersion)")
   case .help:

@@ -60,6 +60,23 @@ xcas --version
 xcas doctor
 ```
 
+### Update
+
+```sh
+xcas update --check
+xcas update
+```
+
+The first command shows the installed and latest stable versions without installing anything. The second upgrades the active copy. Homebrew keeps the original installation source. For `LinXunFeng/tap`, xcas refreshes only that tap. For a `homebrew/core` installation, xcas asks Homebrew for the matching version and respects pins. Neither path runs a global `brew update`. If the formula is behind, retry later. Shell installs verify the archive's SHA-256 and the new version before replacing the executable.
+
+If your version lacks `xcas update`, upgrade once through the original installer.
+
+- Custom tap: `brew upgrade LinXunFeng/tap/xcas`
+- Homebrew core (if installed from core): `brew upgrade --formula homebrew/core/xcas`
+- Shell installer: repeat the curl installation.
+
+Rebuild source installs manually. If the shell install marker is missing, repeat the curl installation only if you intend to replace that copy.
+
 ## Usage
 
 - [Usage guide](docs/usage/README.md) · Setup checks and common commands

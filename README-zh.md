@@ -60,6 +60,23 @@ xcas --version
 xcas doctor
 ```
 
+### 升级
+
+```sh
+xcas update --check
+xcas update
+```
+
+第一条命令只显示当前版本和最新稳定版。第二条升级当前使用的 xcas。Homebrew 安装沿用原来的来源。自有源只刷新 `LinXunFeng/tap`。如果通过官方源 `homebrew/core` 安装，xcas 会向 Homebrew 查询匹配的版本，并保留版本锁定。两种方式均不执行全局 `brew update`。如果配方还在同步，请稍后重试。脚本安装会先校验压缩包的 SHA-256 和新程序的版本，再原子替换旧文件。
+
+旧版没有 `xcas update` 时，先按原安装方式升级一次。
+
+- 自有源执行 `brew upgrade LinXunFeng/tap/xcas`。
+- 已通过官方源安装的用户执行 `brew upgrade --formula homebrew/core/xcas`。
+- 脚本安装的用户重新执行 curl 安装命令。
+
+源码安装请自行重新构建。如果脚本安装标记丢失，确认要覆盖当前文件后再重新执行 curl 安装命令。
+
 ## 使用
 
 - [使用指南](docs/usage/README-zh.md) · 常用命令和环境检查
