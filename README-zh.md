@@ -2,10 +2,10 @@
 
 [English](README.md) · [设计约定](docs/design.md) · [术语表](GLOSSARY.md)
 
-xcas 在同一台 Mac 上共享 Xcode 编译缓存，减少本地开发和 CI 构建中的重复编译。
+xcas 为原生和 Flutter 项目提供 Xcode 与 Gradle 构建缓存，支持 iOS、macOS 和 Android。
 
-- **日常开发** · 切回分支、清理构建目录或删除 DerivedData 后，重新构建时仍可复用缓存中的编译结果。
-- **新建 Git worktree** · 即使有独立的 DerivedData，首次构建也能复用其他 worktree 的编译结果。
+- **本机缓存** · 切换分支、新建 Git worktree 或清理 DerivedData 后，Xcode 仍可复用同一台 Mac 上的编译结果。
+- **[远程缓存](docs/usage/remote-zh.md)** · 在 macOS 或 Linux 上自托管缓存服务，让开发机和 CI 共享 Xcode 编译结果或 Gradle 任务输出。
 
 ## 构建加速实测
 
@@ -64,7 +64,7 @@ xcas update --check
 xcas update
 ```
 
-`--check` 仅检查更新。旧版不支持 `xcas update` 时，按原安装方式升级。源码安装请重新构建。
+`xcas update` 从 [v0.5.0](docs/releases/v0.5.0.md) 起可用。加 `--check` 仅检查更新。更早版本请按原安装方式升级，源码安装请重新构建。
 
 ## 使用
 

@@ -2,10 +2,10 @@
 
 [简体中文](README-zh.md) · [Design](docs/design.md) · [Glossary](GLOSSARY.md)
 
-xcas shares Xcode’s compilation cache on one Mac to reduce redundant compilation in local development and CI.
+xcas caches Xcode and Gradle build results for native and Flutter projects targeting iOS, macOS, and Android.
 
-- **Everyday development** · Reuse cached compilation results when you switch back to a branch, clean the build folder, or delete DerivedData and rebuild.
-- **New Git worktrees** · The first build can reuse results from another worktree, even with separate DerivedData.
+- **Local cache** · Xcode can reuse compilation results on the same Mac after you switch branches, create a Git worktree, or clear DerivedData.
+- **[Remote cache](docs/usage/remote.md)** · Host a cache server on macOS or Linux to share Xcode compilation results or Gradle task outputs across developer machines and CI.
 
 ## Build benchmarks
 
@@ -64,7 +64,7 @@ xcas update --check
 xcas update
 ```
 
-`--check` only checks for updates. If your version lacks `xcas update`, upgrade through the original installer. Rebuild source installs manually.
+`xcas update` is available from [v0.5.0](docs/releases/v0.5.0.md). Use `--check` to check without installing. For earlier versions, upgrade through the original installer. Rebuild source installs manually.
 
 ## Usage
 
