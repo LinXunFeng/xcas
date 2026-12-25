@@ -30,6 +30,7 @@ public struct Toolchain: Encodable {
     let task = Process()
     task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
     task.arguments = [executable, "-version"]
+    task.environment = Project.Remote.localEnvironment(ProcessInfo.processInfo.environment)
     let pipe = Pipe()
     task.standardOutput = pipe
     task.standardError = FileHandle.nullDevice
@@ -119,13 +120,65 @@ public struct Project: Encodable {
   public let diagnostics: Bool
   public let pubPreflight: Bool
   public let projectID: String
+  public let remote: Remote?
 
-  private struct Policy: Decodable {
-    var enabled: Bool?
-    var root: String?
-    var ci: Bool?
-    var diagnostics: Bool?
-    var pubPreflight: Bool?
+  public struct Remote: Encodable {
+    public let url: String
+    public let project: String
+    public let push: Bool?
+
+    package static func localEnvironment(_ environment: Environment) -> Environment {
+      var local = environment
+      for key in ["XCAS_REMOTE_URL", "XCAS_TOKEN", "XCAS_PUSH", "XCAS_READ_TOKEN", "XCAS_WRITE_TOKEN"] {
+        local.removeValue(forKey: key)
+      }
+      return local
+    }
+
+    public static func validCredentials(project: String, token: String?) -> Bool {
+      guard project.range(of: #"\A[A-Za-z0-9_-]{1,64}\z"#, options: .regularExpression) != nil else {
+        return false
+      }
+      guard let token else { return true }
+      return token.utf8.count >= 32 && token.utf8.allSatisfy { (33...126).contains($0) }
+    }
+
+    public static func endpoint(_ raw: String, authenticated: Bool) -> URL? {
+      guard var origin = URLComponents(string: raw), let host = origin.host, !host.isEmpty,
+        origin.user == nil, origin.password == nil, origin.query == nil, origin.fragment == nil,
+        origin.path.isEmpty || origin.path == "/", !raw.contains("%"),
+        (1...65535).contains(origin.port ?? 443)
+      else { return nil }
+      if origin.scheme == "https" { return origin.url }
+      guard origin.scheme == "http" else { return nil }
+      if origin.port == nil { origin.port = 45931 }
+      if host == "127.0.0.1" { return origin.url }
+      // Only literal RFC 1918 addresses qualify for anonymous HTTP.
+      var address = in_addr()
+      guard !authenticated, inet_pton(AF_INET, host, &address) == 1 else { return nil }
+      switch address.s_addr.bigEndian {
+      case 0x0A000000...0x0AFFFFFF, 0xAC100000...0xAC1FFFFF, 0xC0A80000...0xC0A8FFFF:
+        return origin.url
+      default: return nil
+      }
+    }
+
+    fileprivate init?(_ policy: ProjectPolicy.Remote?, env: Environment) throws {
+      if env["XCAS_REMOTE_URL"] == "" || (policy == nil && env["XCAS_REMOTE_URL"] == nil) { return nil }
+      let raw = env["XCAS_REMOTE_URL"] ?? policy?.url ?? ""
+      let name = env["XCAS_PROJECT"] ?? policy?.project ?? "default"
+      guard let endpoint = Self.endpoint(raw, authenticated: env["XCAS_TOKEN"] != nil),
+        Self.validCredentials(project: name, token: env["XCAS_TOKEN"])
+      else { throw Failure("Invalid remote URL, project or token", "远程缓存地址、项目名或令牌无效") }
+      url = endpoint.absoluteString
+      project = name
+      switch env["XCAS_PUSH"] {
+      case nil: push = policy?.push
+      case "1", "true": push = true
+      case "0", "false": push = false
+      default: throw Failure("Invalid XCAS_PUSH", "XCAS_PUSH 取值无效")
+      }
+    }
   }
 
   public init(
@@ -133,36 +186,15 @@ public struct Project: Encodable {
     root override: String? = nil, ci: Bool? = nil, diagnostics: Bool? = nil
   ) throws {
     let directory = directory.standardizedFileURL.resolvingSymlinksInPath()
-    var folder = directory
-    var policy = Policy()
-    var source: URL?
-    while folder.path != "/" {
-      let file = folder.appendingPathComponent(".xcas.json")
-      if files.fileExists(atPath: file.path) {
-        let data = try Data(contentsOf: file)
-        do {
-          guard let fields = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-            Set(fields.keys).isSubset(of: ["root", "ci", "enabled", "diagnostics", "pubPreflight"]),
-            !fields.values.contains(where: { $0 is NSNull })
-          else { throw Failure.invalidFields }
-          policy = try JSONDecoder().decode(Policy.self, from: data)
-          guard policy.root != "" else { throw Failure.emptyRoot }
-        } catch { throw Failure.invalidProject(file, error) }
-        source = file
-        break
-      }
-      folder.deleteLastPathComponent()
-    }
+    let (policy, source) = try ProjectPolicy.load(from: directory)
     configPath = source?.path
     enabled = policy.enabled ?? true
+    remote = enabled ? try Remote(policy.remote, env: environment) : nil
     self.ci = ci ?? policy.ci ?? false
     self.diagnostics = diagnostics ?? policy.diagnostics ?? false
     pubPreflight = policy.pubPreflight ?? true
-    let explicit =
-      override
-      ?? policy.root.map { URL(fileURLWithPath: $0, relativeTo: folder).standardizedFileURL.path }
     root = try mappingRoot(
-      from: directory, explicit: explicit, env: environment, requireValidRoot: enabled
+      from: directory, explicit: override ?? policy.root, env: environment, requireValidRoot: enabled
     ).path
     projectID = Self.identifier(root)
   }

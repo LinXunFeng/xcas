@@ -1,4 +1,5 @@
 import Foundation
+import Yams
 
 // Keep the original description for library clients and JSON reports.
 package struct Failure: Error, CustomStringConvertible {
@@ -25,17 +26,26 @@ package struct Failure: Error, CustomStringConvertible {
   package static let invalidFields = Failure("Invalid fields", "配置字段无效")
   package static let emptyRoot = Failure("Empty root", "root 不能为空")
   package static func invalidProject(_ file: URL, _ error: Error) -> Failure {
-    let reason: String
-    if case DecodingError.typeMismatch(_, let context) = error,
-      let key = context.codingPath.last
-    {
-      reason = "字段 \(key.stringValue) 的类型不正确"
-    } else {
-      reason = (error as? Failure)?.chinese ?? "JSON 格式无效"
+    let reason: Failure
+    // Never render parser descriptions. They can contain the source line and secrets.
+    switch error {
+    case let failure as Failure:
+      reason = failure
+    case DecodingError.typeMismatch(_, let context):
+      let key = context.codingPath.map(\.stringValue).joined(separator: ".")
+      reason = Failure("Invalid type for \(key)", "字段 \(key) 的类型不正确")
+    case YamlError.duplicatedKeysInMapping(_, let context):
+      reason = Failure("Duplicate YAML key at \(context.mark)", "YAML 键重复，位置 \(context.mark)")
+    case YamlError.parser(_, _, let mark, _), YamlError.scanner(_, _, let mark, _),
+      YamlError.composer(_, _, let mark, _):
+      reason = Failure("Invalid YAML at \(mark)", "YAML 格式无效，位置 \(mark)")
+    default:
+      let format = file.pathExtension.uppercased()
+      reason = Failure("Invalid \(format)", "\(format) 格式无效")
     }
     return Failure(
-      "Invalid project configuration at \(file.path): \(error)",
-      "项目配置无效：\(file.path)（\(reason)）")
+      "Invalid project configuration at \(file.path): \(reason.description)",
+      "项目配置无效：\(file.path)（\(reason.chinese)）")
   }
   package static let negativeLimit = Failure("History limit cannot be negative", "历史记录条数不能为负数")
   package static let invalidHome = Failure(

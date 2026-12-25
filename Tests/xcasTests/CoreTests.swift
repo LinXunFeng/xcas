@@ -13,13 +13,56 @@ final class CoreTests: XCTestCase {
     }
   }
 
+  func testRemoteTransportPolicy() {
+    for host in ["10.0.0.1", "172.16.0.1", "172.31.255.254", "192.168.1.100"] {
+      let url = "http://\(host):45931"
+      XCTAssertNotNil(Project.Remote.endpoint(url, authenticated: false))
+      XCTAssertNil(Project.Remote.endpoint(url, authenticated: true))
+    }
+    for host in ["172.15.0.1", "172.32.0.1", "192.169.1.1", "10.0.0.1.example", "0.0.0.0",
+                 "10.0.0.999", "192.168.0.1:65536", "127.0.0.1:0"] {
+      XCTAssertNil(Project.Remote.endpoint("http://\(host)", authenticated: false))
+    }
+  }
+
+  func testRemotePolicy() throws {
+    let app = base.appendingPathComponent("app")
+    try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+    let file = base.appendingPathComponent(".xcas.json")
+    try Data(#"{"remote":{"url":"https://example.org","project":"app","push":true}}"#.utf8)
+      .write(to: file)
+    let shared = try Project(directory: app, environment: [:])
+    XCTAssertEqual(shared.remote?.project, "app")
+    XCTAssertEqual(shared.remote?.push, true)
+    let local = try Project(directory: app, environment: [
+      "XCAS_REMOTE_URL": "http://127.0.0.1:45931", "XCAS_PROJECT": "test",
+      "XCAS_PUSH": "false", "XCAS_TOKEN": String(repeating: "secret-canary", count: 3),
+    ])
+    XCTAssertEqual(local.remote?.url, "http://127.0.0.1:45931")
+    XCTAssertEqual(local.remote?.project, "test")
+    XCTAssertEqual(local.remote?.push, false)
+    XCTAssertFalse(String(decoding: try JSONEncoder().encode(local), as: UTF8.self).contains("secret-canary"))
+    XCTAssertNil(try Project(directory: app, environment: ["XCAS_REMOTE_URL": ""]).remote)
+    for invalid in [
+      "false", "{}", "null", #"{"push":true}"#, #""""#,
+      #"{"url":"https://example.org","token":"secret"}"#, #"{"url":"https://x:y@example.org"}"#,
+      #"{"url":"http://example.org"}"#, #"{"url":"https://example.org","push":"yes"}"#,
+      #"{"url":"https://example.org","project":"../other"}"#,
+    ] {
+      try Data("{\"remote\":\(invalid)}".utf8).write(to: file)
+      XCTAssertThrowsError(try Project(directory: app, environment: [:]))
+    }
+    try Data(#"{"enabled":false}"#.utf8).write(to: app.appendingPathComponent(".xcas.json"))
+    XCTAssertNil(try Project(directory: app, environment: ["XCAS_REMOTE_URL": "https://example.org"]).remote)
+  }
+
   func testPolicyPrecedence() throws {
     let folder = base.appendingPathComponent("project")
     let app = folder.appendingPathComponent("apps/client")
     try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
     try Data(#"{"enabled":false}"#.utf8).write(to: base.appendingPathComponent(".xcas.json"))
     let file = folder.appendingPathComponent(".xcas.json")
-    try Data(#"{"ci":true,"root":".","diagnostics":false}"#.utf8).write(to: file)
+    try Data(#"{"enabled":true,"ci":true,"root":".","diagnostics":false}"#.utf8).write(to: file)
     let env = ["WORKSPACE": base.path]
     let project = try Project(directory: app, environment: env)
     XCTAssertEqual(project.configPath, file.path)

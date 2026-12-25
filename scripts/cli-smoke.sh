@@ -132,8 +132,8 @@ stale()
 for args in [build + ["--no-pub"], ["run", "-d", "android"], ["build", "web"], ["pub", "get"]]:
     assert run(["flutter"], args) == [args]
 assert run(["flutter"], build, dry=True) == []
-policy = app / ".xcas.json"
-policy.write_text('{"pubPreflight":false}')
+policy = app / ".xcas.yaml"
+policy.write_text("pubPreflight: false\n")
 assert run(["flutter"], build) == [build]
 policy.unlink()
 assert run(["flutter"], build, FAIL_GET="65") == [get, build]
