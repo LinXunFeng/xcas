@@ -76,7 +76,7 @@ final class FlutterTargetTests: XCTestCase {
   func testBuiltInSelectorsNeverProbe() {
     for (id, expected): (String, FlutterTarget) in [
       ("chrome", .other), ("edge", .other), ("web-server", .other),
-      ("android", .other), ("linux", .other), ("windows", .other),
+      ("android", .android), ("linux", .other), ("windows", .other),
       ("ios", .apple), ("macos", .apple), ("all", .unknown),
     ] {
       for selector in [
@@ -99,7 +99,7 @@ final class FlutterTargetTests: XCTestCase {
     let listing =
       "List of devices attached\nopaque-123\tdevice\nemulator-5586\tdevice\n192.0.2.1:5555\tdevice\nabc\toffline\n"
     for id in ["opaque-123", "emulator-5586", "192.0.2.1:5555"] {
-      XCTAssertEqual(FlutterTarget.resolve(["run", "-d", id]) { listing }, .other)
+      XCTAssertEqual(FlutterTarget.resolve(["run", "-d", id]) { listing }, .android)
     }
     for id in ["opaque", "abc", "not-in-list", "device", "attached"] {
       XCTAssertEqual(FlutterTarget.resolve(["run", "--device-id=" + id]) { listing }, .unknown)
@@ -112,10 +112,19 @@ final class FlutterTargetTests: XCTestCase {
       }, .unknown)
   }
 
+  func testGradleRouting() throws {
+    for prefix in flutterPrefixes {
+      for action in [["run", "-dandroid"], ["build", "apk"], ["build", "appbundle"], ["build", "aar"]] {
+        XCTAssertEqual(try Invocation(prefix + action).route, .gradle)
+      }
+    }
+    XCTAssertEqual(try Invocation(["./gradlew", "assembleDebug"]).route, .gradle)
+  }
+
   func testCacheRouting() throws {
     for prefix in flutterPrefixes {
       for action in [
-        ["run", "-d", "chrome"], ["-d", "chrome", "run"], ["build", "apk"], ["build", "appbundle"],
+        ["run", "-d", "chrome"], ["-d", "chrome", "run"],
         ["build", "--help"], ["build", "bundle"], ["build", "ios", "-h"],
         ["run", "--help"], ["build", "future"], ["attach"],
         ["devices", "--machine"],

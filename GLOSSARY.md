@@ -1,6 +1,6 @@
 # xcas
 
-xcas helps developers share compilation results between local Xcode builds.
+xcas helps developers share Xcode compilation results and Gradle task outputs across builds.
 
 ## Language
 
@@ -31,7 +31,11 @@ The executable a caller selects to receive its arguments. Selecting a target doe
 
 **Project policy**
 
-The nearest set of shared defaults for builds launched from a project directory.
+The shared build settings inherited across repository boundaries. Each field takes its nearest declared value, and a relative mapping root belongs to the directory declaring it.
+
+**Effective project settings**
+
+The values for a particular invocation after applying defaults, project policy, environment overrides and command-line options.
 
 **Recorded build**
 
@@ -52,3 +56,15 @@ A check for dependency metadata that can cause repeated resolution during a Flut
 **Installation source**
 
 The installer responsible for the active copy of xcas. Two copies on the same Mac can have different installation sources.
+
+**Remote project**
+
+A trust boundary for sharing build results across machines. Its readers can consume every cached result in the project. Its writers can supply results for other builds.
+
+**Cache server**
+
+The shared service that stores build results for one remote project. Gradle connects directly and Xcode connects through a local proxy.
+
+**Remote hit**
+
+A result restored from a shared service. A local hit or an up-to-date task alone gives no evidence of a remote hit.

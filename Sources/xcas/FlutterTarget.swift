@@ -2,7 +2,7 @@ import Foundation
 import XcasCore
 
 enum FlutterTarget: Equatable {
-  case apple, other, unknown
+  case apple, android, other, unknown
 
   static func resolve(_ arguments: [String], androidDevices: () -> String?) -> FlutterTarget {
     var id: String?
@@ -19,7 +19,8 @@ enum FlutterTarget: Equatable {
     guard let id, !id.isEmpty else { return .unknown }
     switch id.lowercased() {
     case "macos", "ios": return .apple
-    case "android", "chrome", "edge", "web-server", "web", "linux", "windows": return .other
+    case "android": return .android
+    case "chrome", "edge", "web-server", "web", "linux", "windows": return .other
     case "all": return .unknown
     default:
       // A physical Android serial can look just like an Apple device identifier.
@@ -27,7 +28,7 @@ enum FlutterTarget: Equatable {
         let fields = line.split(whereSeparator: \.isWhitespace)
         return fields.count >= 2 && fields[0] == id && fields[1] == "device"
       }
-      return connected == true ? .other : .unknown
+      return connected == true ? .android : .unknown
     }
   }
 
@@ -57,6 +58,7 @@ func runProbe(_ command: [String], timeout: TimeInterval, stderr: Bool) throws -
   let task = Process()
   task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
   task.arguments = command
+  task.environment = Project.Remote.localEnvironment(environment)
   task.standardInput = FileHandle.nullDevice
   let output = Pipe()
   task.standardError = stderr ? output : FileHandle.nullDevice
@@ -114,10 +116,12 @@ extension Invocation {
     return args
   }
 
-  enum Route { case passthrough, flutterRun, build }
+  enum Route { case passthrough, gradle, flutterRun, build }
 
   var route: Route {
-    if tool == .other { return .passthrough }
+    if tool == .other {
+      return ["gradle", "gradlew"].contains((command[0] as NSString).lastPathComponent) ? .gradle : .passthrough
+    }
     let flags = action.prefix { $0 != "--" }
     if flags.contains(where: { ["-h", "--help", "-help", "--version"].contains($0) }) {
       return .passthrough
@@ -127,8 +131,10 @@ extension Invocation {
     switch args.first {
     case "run":
       let target = FlutterTarget.resolve(action, androidDevices: FlutterTarget.adbDevices)
+      if target == .android { return .gradle }
       return target == .other ? .passthrough : .flutterRun
     case "build":
+      if ["apk", "appbundle", "aar"].contains(args.dropFirst().first ?? "") { return .gradle }
       return ["ios", "ipa", "xcarchive", "ios-framework", "macos", "macos-framework"].contains(
         args.dropFirst().first ?? "") ? .build : .passthrough
     default:
@@ -138,17 +144,21 @@ extension Invocation {
 }
 
 func launchFlutter(_ invocation: Invocation, options: Options) throws -> Never {
+  // Unknown device IDs may still select Android. Only explicit Apple runs
+  // can drop Gradle credentials without probing ADB again.
+  let apple = FlutterTarget.resolve(invocation.action, androidDevices: { nil }) == .apple
+  let launchEnv = apple ? Project.Remote.localEnvironment(environment) : environment
   var prepared = false
   do {
     let project = try options.project()
     if !project.enabled {
       prepared = true
-      try replaceProcess(invocation.command, env: environment)
+      try replaceProcess(invocation.command, env: launchEnv)
     }
     let tool = try Toolchain(probe(["/usr/bin/xcodebuild", "-version"], timeout: 3))
     let store = Store(base: try Store.location(), toolchain: tool)
     let settings = try project.settings(for: tool, cache: store.cache)
-    let (args, child) = invocation.configured(settings, env: environment)
+    let (args, child) = invocation.configured(settings, env: launchEnv)
     return try store.withLock(exclusive: false, inherit: true) {
       try store.prepare()
       invocation.checkPub(enabled: project.pubPreflight, dryRun: false)
@@ -161,6 +171,6 @@ func launchFlutter(_ invocation: Invocation, options: Options) throws -> Never {
         Language.current.text("Launching Flutter without cache: ", "不使用缓存启动 Flutter：")
           + Language.current.message(error))
     }
-    try replaceProcess(invocation.command, env: environment)
+    try replaceProcess(invocation.command, env: launchEnv)
   }
 }

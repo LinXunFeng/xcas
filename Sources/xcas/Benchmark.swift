@@ -109,7 +109,7 @@ func benchmark(
       options["OBJROOT"] = intermediates.appendingPathComponent("Intermediates").path
       options["SYMROOT"] = intermediates.appendingPathComponent("Products").path
     }
-    var env = environment
+    var env = Project.Remote.localEnvironment(environment)
     for key in options.keys { env.removeValue(forKey: "FLUTTER_XCODE_" + key) }
     var (args, child) = invocation.configured(options, env: env)
     if invocation.native { args += ["-derivedDataPath", intermediates.path] }

@@ -2,6 +2,8 @@
 
 [English](README.md) · [安装](../../README-zh.md#安装)
 
+Android 项目直接参阅 [Gradle 和 Flutter Android 远程缓存](remote-zh.md)。Apple 项目按以下步骤准备。
+
 1. 安装完整版 Xcode 26 或更高版本。Xcode 27 起支持路径映射。
 2. 用构建账号运行 `xcas doctor` 检查环境。
 3. 按下表选择指南。

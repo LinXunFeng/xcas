@@ -1,0 +1,27 @@
+import org.gradle.caching.http.HttpBuildCache
+
+// Gradle loads init.d for every project. Only xcas exec supplies a resolved policy.
+if (System.getenv('XCAS_GRADLE_ACTIVE') != '1') return
+
+gradle.settingsEvaluated { settings ->
+    if (settings.buildCache.remote != null || gradle.startParameter.offline) return
+    def caching = System.getProperty('org.gradle.caching') ?:
+            settings.providers.gradleProperty('org.gradle.caching').orNull
+    if (!gradle.startParameter.buildCacheEnabled && caching != null) return
+
+    def endpoint = new URI(System.getenv('XCAS_REMOTE_URL'))
+    def projectName = System.getenv('XCAS_PROJECT')
+    def token = System.getenv('XCAS_TOKEN')
+    gradle.startParameter.buildCacheEnabled = true
+    settings.buildCache.remote(HttpBuildCache) {
+        url = endpoint.resolve("/gradle/${projectName}/")
+        allowInsecureProtocol = endpoint.scheme == 'http'
+        push = System.getenv('XCAS_PUSH') == '1'
+        if (token != null) {
+            credentials {
+                username = 'xcas'
+                password = token
+            }
+        }
+    }
+}

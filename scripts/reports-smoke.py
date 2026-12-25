@@ -49,8 +49,20 @@ with tempfile.TemporaryDirectory() as tmp:
     policy = root / ".xcas.json"
     policy.write_text('{"ci":1}')
     assert "字段 ci 的类型不正确" in run("config", code=1, variables=zh, stderr=True)
-    policy.write_text('{"root":".","ci":true,"diagnostics":true}')
-    assert Path(report("config", variables=missing)["root"]).samefile(root)
+    policy.write_text('{"enabled":false}')
+    policy = root / ".xcas.yaml"
+    policy.write_text("remote: [secret-canary")
+    for language in (en, zh):
+        for args in (("config",), ("config", "--json")):
+            message = run(*args, variables=language, code=1, stderr=len(args) == 1)
+            assert ".xcas.yaml" in message and "YAML" in message and "secret-canary" not in message
+        assert ".xcas.yaml" in run("config", "--help", variables=language)
+    policy.write_text("root: .\nci: true\ndiagnostics: true\nremote: http://192.168.1.100 # LAN\n")
+    effective = report("config", variables=dict(missing, YAMS_DEFAULT_ENCODING="UTF8"))
+    assert effective == report("config", variables=dict(missing, YAMS_DEFAULT_ENCODING="UTF16"))
+    assert Path(effective["root"]).samefile(root) and Path(effective["configPath"]).samefile(policy)
+    assert effective["enabled"] and effective["remote"] == {"url": "http://192.168.1.100:45931", "project": "default"}
+    policy.write_text("root: .\nci: true\ndiagnostics: true\n")
     assert report("stats", variables=missing)["builds"] == 0
     report("stats", "--limit", "-1", error=True, code=1)
     report("doctor", variables=missing, error=True, code=1)
@@ -98,10 +110,10 @@ exit "${TEST_EXIT:-0}"
     assert report("stats", "--build", "Other")["builds"] == 0
     saved = next((store / "history").glob("*.json")).read_text()
     assert all(word not in saved for word in ("private-argument", "private-output", "demo app", str(root)))
-    policy.write_text('{"enabled":false,"root":"other"}')
+    policy.write_text("enabled: false\nroot: other\n")
     assert run("exec", "--", "flutter", "build", "ios", variables=missing) == "build\nios\n"
     assert run("env", "--flutter", variables=missing) == ""
-    policy.write_text('{"misspelled":true}')
+    policy.write_text("misspelled: true\n")
     report("config", error=True, code=1)
     assert run("exec", "--", "flutter", "build", "apk", variables=missing) == "build\napk\n"
     assert run("stats", "--json", variables=dict(missing, XCAS_PASSTHROUGH=str(tool))) == "stats\n--json\n"

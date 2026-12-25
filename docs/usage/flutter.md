@@ -37,7 +37,7 @@ In your existing Dart launch configuration, set `customTool` and add `XCAS_PASST
 
 Select a device and press F5. Leave `customToolReplacesArgs` at its default. The wrapper runs the adapter's `FLUTTER_ROOT/bin/flutter`, falling back to Flutter on PATH.
 
-- Android and web targets bypass Xcode and cache setup. For opaque IDs, xcas waits up to 600 ms for an exact connected ID in `adb devices` without running `flutter devices`. Set ANDROID_HOME or ANDROID_SDK_ROOT to select your SDK.
+- Android and web targets bypass Xcode. With a [remote cache](remote.md), xcas configures Gradle for recognized Android devices. Setup failure still launches Flutter. For opaque IDs, xcas waits up to 600 ms for an exact connected ID in `adb devices` without running `flutter devices`. Set ANDROID_HOME or ANDROID_SDK_ROOT to select your SDK.
 - iOS, macOS and unresolved targets attempt cache setup. Missing selectors, ID prefixes or unavailable ADB can put Android in this group. Flutter consumes these settings only for Apple builds. If Xcode detection or cache setup fails, Flutter still launches unchanged. A failing Flutter process is never retried.
 - Flutter owns the debug session and hot reload. After a native build, run `xcas stats --current-project` to see Xcode cache statistics.
 
@@ -84,7 +84,7 @@ When you run an Apple build or `flutter run` through xcas, a newly checked-out p
 
 If a manifest or override is newer than `pubspec.lock`, or the lockfile is newer than `.dart_tool/package_config.json`, xcas runs `flutter pub get --offline --enforce-lockfile` with the selected SDK. Pub may regenerate project metadata. After successful validation with unchanged inputs, xcas advances only the stale timestamps. If validation fails, the original command still runs with its normal dependency policy.
 
-Healthy or missing metadata requires no extra Pub command. Run `xcas exec --dry-run -- flutter build ios` to check for a warning on stderr. Previews and `--no-pub` never initiate a repair. Set `"pubPreflight": false` to disable the check. Build timings exclude preflight.
+Healthy or missing metadata requires no extra Pub command. Run `xcas exec --dry-run -- flutter build ios` to check for a warning on stderr. Previews and `--no-pub` never initiate a repair. Set `pubPreflight: false` to disable the check. Build timings exclude preflight.
 
 ## CI and Jenkins
 

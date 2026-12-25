@@ -33,13 +33,22 @@ xcas exec -- react-native run-ios
 
 ## Project settings
 
-Place an optional `.xcas.json` in the project. The nearest file wins. A relative `root` starts at the file’s directory and must contain the launch directory. Explicit CLI options override file defaults, then automatic discovery applies. Set `enabled` to false to forward builds without injection. This leaves existing environment variables intact, suppresses exports and disables init and benchmark. Unknown fields fail validation. Interactive Flutter runs fall back to direct execution.
+Optionally create `.xcas.yaml` at the project or workspace root.
 
-```json
-{"enabled": true, "root": ".", "ci": false, "diagnostics": false, "pubPreflight": true}
+```yaml
+enabled: true
+root: .
+ci: false
+diagnostics: false
+pubPreflight: true
 ```
 
-Flutter [Pub preflight](flutter.md#pub-preflight) is enabled by default. Set `"pubPreflight": false` to disable it.
+- xcas walks up from the launch directory and merges fields across Git roots, including nested `remote` fields. CLI options and corresponding environment variables take priority, then the nearest declaration, then defaults. A relative `root` starts at its declaring directory and must contain the launch directory.
+- **Migrating from JSON** can be done one directory at a time. Each directory contributes only `.xcas.yaml` if present, otherwise `.xcas.json`. Invalid YAML fails even when valid JSON exists beside it.
+- Use unquoted `true` and `false` for booleans. Unknown fields, nulls and invalid types fail validation. Interactive Flutter runs fall back to direct execution on setup failure.
+- `enabled: false` forwards builds without injection, suppresses exports and disables init and benchmark. Apple builds still strip remote credentials. Use `pubPreflight: false` to disable [Flutter Pub preflight](flutter.md#pub-preflight).
+- For [remote caching](remote.md) use `remote: http://192.168.1.100` or a mapping. Keep tokens out of project files.
+- Inspect effective settings with `xcas config`. The `xcas config --json` report stays JSON. Its `configPath` identifies the nearest selected file.
 
 ## Build reports
 

@@ -33,13 +33,22 @@ xcas exec -- react-native run-ios
 
 ## 项目配置
 
-可以在项目中添加 `.xcas.json`。从启动目录向上查找，只读取最近一份。相对 `root` 以配置文件所在目录为基准，必须包含启动目录。命令行选项优先，其次是文件配置，最后自动推断。将 `enabled` 设为 false 会直接透传构建，保留原环境变量，停止导出设置并禁用 init 和 benchmark。未知字段会报错，交互式 Flutter 启动会回退到直接运行。
+在项目或工作区根目录创建可选的 `.xcas.yaml`。
 
-```json
-{"enabled": true, "root": ".", "ci": false, "diagnostics": false, "pubPreflight": true}
+```yaml
+enabled: true
+root: .
+ci: false
+diagnostics: false
+pubPreflight: true
 ```
 
-Flutter 默认启用 [Pub 预检](flutter-zh.md#pub-预检)。设置 `"pubPreflight": false` 可关闭预检。
+- xcas 从启动目录向上查找，跨 Git 仓库逐字段合并，包括 `remote` 的子字段。命令行选项和对应环境变量优先，其次是最近声明的值，最后使用默认值。相对 `root` 以声明它的文件所在目录为基准，必须包含启动目录。
+- **从 JSON 迁移**时可逐个目录处理。每个目录只读一份文件，优先读取 `.xcas.yaml`，缺少时读取 `.xcas.json`。同目录两份文件不合并。YAML 无效时会报错，即使同目录有可用的 JSON。
+- 布尔值使用不带引号的 `true` 或 `false`。未知字段、空值和类型错误会报错。交互式 Flutter 启动在准备失败后直接运行。
+- `enabled: false` 透传构建，停止导出设置并禁用 init 和 benchmark。Apple 构建仍会移除远程缓存凭据。`pubPreflight: false` 关闭 [Flutter Pub 预检](flutter-zh.md#pub-预检)。
+- 共享缓存可写 `remote: http://192.168.1.100`，更多示例见[远程缓存](remote-zh.md)。不要把令牌写入配置。
+- 运行 `xcas config` 检查生效值。`xcas config --json` 继续输出 JSON，`configPath` 是最近一份生效配置的路径。
 
 ## 构建报告
 

@@ -30,6 +30,8 @@ func help(for topic: Operation?, language: Language = .current) -> String {
       stats             Show build history, timings and cache hits
 
     Cache:
+      login / logout    Save or remove a cache token in Keychain
+      serve             Start xcas-server (serve --help)
       cache size        Show disk usage by Xcode build ID
       cache clean       Preview removal of the current Xcode build's cache
       cache prune       Preview removal of all other Xcode builds' caches
@@ -73,6 +75,8 @@ func help(for topic: Operation?, language: Language = .current) -> String {
       stats             查看构建记录、耗时和缓存命中率
 
     缓存管理：
+      login / logout    在钥匙串中保存或移除缓存令牌
+      serve             启动 xcas-server（serve --help）
       cache size        按 Xcode 构建标识查看缓存占用
       cache clean       预览清理当前 Xcode 构建版本的缓存
       cache prune       预览清理其他 Xcode 构建版本的缓存
@@ -93,15 +97,15 @@ func help(for topic: Operation?, language: Language = .current) -> String {
                    Xcode 27+ maps paths relative to this root.
       --ci             Skip writing Xcode index data to reduce CI overhead.
                        Cache settings are unchanged. Off by default unless
-                       .xcas.json sets "ci": true.
+                       .xcas.yaml sets ci: true.
       --diagnostics    Request cache diagnostics in the build log (off by default)
     """,
     """
       --root DIR       指定当前目录或其上级目录为项目根目录。
                    Xcode 27 及以上版本以此为基准映射路径。
       --ci             跳过 Xcode 索引数据写入，减少 CI 打包开销。
-                       不改变编译缓存设置。默认保留索引，除非在 .xcas.json 中
-                       设置了 "ci": true。
+                       不改变编译缓存设置。默认保留索引，除非在 .xcas.yaml 中
+                       设置了 ci: true。
       --diagnostics    请求编译器在构建日志中输出缓存诊断信息，默认关闭
     """)
 
@@ -116,6 +120,39 @@ func help(for topic: Operation?, language: Language = .current) -> String {
     如需只检查不修复，在 Flutter 命令末尾加 --no-pub，或在 -- 前加 --dry-run 预览。
     """)
   switch topic {
+  case .login, .logout:
+    return language.text(
+      "xcas login / logout — save or remove a token for this remote URL and project in Keychain.",
+      "xcas login / logout — 在钥匙串中保存或移除当前远程地址和项目的令牌。")
+  case .serve:
+    return language.text(
+      """
+      Usage: xcas serve [--lan | --public] [--storage DIR] [--host IP] [--port PORT] [--cert FILE --key FILE]
+                        [--max-bytes BYTES] [--max-entry-bytes BYTES]
+                        [--anonymous none|read|read-write]
+
+      --lan shares a trusted private IPv4 network (anonymous read-write by default).
+      --public requires TLS and tokens. XCAS_PROJECT defaults to default.
+      Anonymous access defaults to none. Set XCAS_READ_TOKEN and/or XCAS_WRITE_TOKEN.
+      Use distinct tokens of at least 32 visible ASCII characters each.
+      Defaults: 127.0.0.1:45931, 10 GiB total, 256 MiB per entry.
+      Storage defaults to the user cache directory under xcas/server.
+      Without credentials, loopback creates a private local.token file.
+      LAN HTTP requires a private IPv4 address, anonymous access and no tokens.
+      """,
+      """
+      用法： xcas serve [--lan | --public] [--storage DIR] [--host IP] [--port PORT] [--cert FILE --key FILE]
+                        [--max-bytes BYTES] [--max-entry-bytes BYTES]
+                        [--anonymous none|read|read-write]
+
+      --lan 在可信私有 IPv4 网络共享，默认匿名读写。
+      --public 需要 TLS 和令牌。XCAS_PROJECT 默认为 default。
+      默认禁止匿名访问。可设置 XCAS_READ_TOKEN、XCAS_WRITE_TOKEN 或两者。
+      读写令牌必须不同，各至少 32 个可见 ASCII 字符，不含空格。
+      默认监听 127.0.0.1:45931，总量 10 GiB，单条 256 MiB。
+      默认存储在用户缓存目录的 xcas/server 下。仅本机且默认禁止匿名时，
+      缺少凭据会生成私有 local.token。内网 HTTP 仅限私有 IPv4、开启匿名且不配置令牌。
+      """)
   case .update:
     return language.text(
       """
@@ -136,8 +173,11 @@ func help(for topic: Operation?, language: Language = .current) -> String {
       Usage: xcas exec [options] -- <command> [args...]
 
       Place xcas options before -- and the command to run after it.
-      Supported tools: xcodebuild, flutter, fvm flutter, fvm spawn VERSION.
-      Flutter caching applies to Apple builds and runs. Other commands pass through.
+      Supported tools: xcodebuild, gradle, gradlew, flutter, fvm flutter, fvm spawn VERSION.
+      For a trusted LAN, put remote: http://192.168.1.100 in .xcas.yaml.
+      xcas resolves the settings for Apple and Gradle builds automatically.
+      XCAS_REMOTE_URL, XCAS_PROJECT and XCAS_PUSH override the file.
+      Uploads follow server permissions by default. Use login or XCAS_TOKEN for authentication.
       Explicit xcodebuild settings and existing FLUTTER_XCODE_* variables win.
 
       Options:
@@ -159,8 +199,10 @@ func help(for topic: Operation?, language: Language = .current) -> String {
       用法： xcas exec [选项] -- <命令> [参数...]
 
       在 -- 前填写 xcas 选项，在 -- 后填写要执行的命令。
-      支持 xcodebuild、flutter、fvm flutter 和 fvm spawn VERSION。
-      Flutter 缓存适用于 Apple 平台的构建和运行。其他命令原样执行。
+      支持 xcodebuild、gradle、gradlew、flutter、fvm flutter 和 fvm spawn VERSION。
+      在可信内网可在 .xcas.yaml 写入 remote: http://192.168.1.100。
+      Apple 和 Gradle 构建自动接入。XCAS_REMOTE_URL、XCAS_PROJECT、XCAS_PUSH 优先。
+      默认按服务端权限上传。需认证时使用 login 或 XCAS_TOKEN。
       优先保留 xcodebuild 显式指定的设置和已有的 FLUTTER_XCODE_* 环境变量。
 
       选项：
@@ -337,8 +379,9 @@ func help(for topic: Operation?, language: Language = .current) -> String {
       """
       Usage: xcas config [options]
 
-      Show effective settings. Command-line options override the nearest
-      .xcas.json file. Relative root paths in that file start at its directory.
+      Merge ancestor .xcas.yaml files across Git roots. Nearest field wins.
+      Each directory uses .xcas.json only if .xcas.yaml is absent.
+      CLI options override files. Relative roots start at the declaring file.
       By default, enabled and pubPreflight are true, ci and diagnostics are false.
       Without an explicit root, xcas checks WORKSPACE, a Melos or Dart workspace,
       the nearest Git checkout, then the current directory.
@@ -350,7 +393,8 @@ func help(for topic: Operation?, language: Language = .current) -> String {
       """
       用法： xcas config [选项]
 
-      显示当前生效的配置。命令行选项优先于最近的 .xcas.json 文件。
+      跨 Git 仓库逐字段合并上级 .xcas.yaml，就近取值，命令行选项优先。
+      每个目录仅在缺少 .xcas.yaml 时读取该目录的 .xcas.json。
       文件中的相对 root 路径以配置文件所在目录为基准。
       enabled 和 pubPreflight 默认为 true，ci 和 diagnostics 默认为 false。
       未指定 root 时，依次查找包含当前目录的 WORKSPACE、Melos 或 Dart 工作区、

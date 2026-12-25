@@ -190,6 +190,9 @@ func run(
 
 // Preserve the terminal and signal behavior when forwarding commands.
 func replaceProcess(_ originalCommand: [String], env: Environment) throws -> Never {
+  for key in environment.keys where env[key] == nil {
+    guard unsetenv(key) == 0 else { throw Failure.setVariable(key) }
+  }
   for (key, value) in env where environment[key] != value {
     guard setenv(key, value, 1) == 0 else { throw Failure.setVariable(key) }
   }

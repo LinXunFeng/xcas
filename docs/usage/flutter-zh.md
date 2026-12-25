@@ -37,7 +37,7 @@
 
 选择设备后按 F5，同一份配置可切换平台。保留默认的 `customToolReplacesArgs`。包装器优先使用调试适配器提供的 `FLUTTER_ROOT/bin/flutter`，缺少该变量时从 PATH 查找 Flutter。
 
-- Android 和 Web 目标直接启动 Flutter，跳过 Xcode 和缓存初始化。设备 ID 不明确时最多等待 600 毫秒查询 `adb devices`，按已连接设备的完整 ID 匹配。不会执行 `flutter devices`。可通过 ANDROID_HOME 或 ANDROID_SDK_ROOT 指定 SDK。
+- Android 和 Web 跳过 Xcode。配置[远程缓存](remote-zh.md)后，xcas 会为明确识别的 Android 设备自动接入 Gradle，准备失败仍启动 Flutter。设备 ID 不明确时最多等待 600 毫秒查询 `adb devices`，按已连接设备的完整 ID 匹配。不会执行 `flutter devices`。可通过 ANDROID_HOME 或 ANDROID_SDK_ROOT 指定 SDK。
 - iOS、macOS 和未识别的目标会尝试启用缓存。未指定设备、使用 ID 前缀或 ADB 不可用时，Android 也可能进入此分支。Flutter 仅在 Apple 构建中使用这些参数。若 Xcode 探测或缓存初始化失败，仍按原参数启动。Flutter 自身报错不会触发重试。
 - Flutter 接管调试和热重载。原生构建完成后，运行 `xcas stats --current-project` 查看 Xcode 的缓存统计。
 
@@ -84,7 +84,7 @@ xcas exec --root ../.. --dry-run -- flutter build ios
 
 如果 `pubspec.yaml` 或 `pubspec_overrides.yaml` 比 `pubspec.lock` 新，或锁文件比 `.dart_tool/package_config.json` 新，xcas 会用当前选定的 SDK 执行 `flutter pub get --offline --enforce-lockfile`。Pub 可能重新生成项目元数据。验证成功且输入未变时，xcas 只更新仍然过期的时间戳。验证失败时，原命令仍按自身的依赖策略执行。
 
-元数据正常或缺失时不会额外运行 Pub。用 `xcas exec --dry-run -- flutter build ios` 可在标准错误中查看提示。预览和 `--no-pub` 只检测，不修复。设置 `"pubPreflight": false` 可关闭检查。构建耗时不含预检。
+元数据正常或缺失时不会额外运行 Pub。用 `xcas exec --dry-run -- flutter build ios` 可在标准错误中查看提示。预览和 `--no-pub` 只检测，不修复。设置 `pubPreflight: false` 可关闭检查。构建耗时不含预检。
 
 ## CI 和 Jenkins
 

@@ -2,6 +2,8 @@
 
 [简体中文](README-zh.md) · [Install](../../README.md#install)
 
+For Android, go directly to [Gradle and Flutter Android remote caching](remote.md). For Apple builds follow these steps.
+
 1. Install full Xcode 26 or later. Path mapping requires Xcode 27 or later.
 2. Run `xcas doctor` as the build user.
 3. Pick your build tool.
