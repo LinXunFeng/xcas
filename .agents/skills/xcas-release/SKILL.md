@@ -18,7 +18,7 @@ Work from the xcas repository root. Read [the release guide](../../../docs/relea
 
 1. Use a stable `MAJOR.MINOR.PATCH` and matching `vMAJOR.MINOR.PATCH` tag. Check local and remote tags, releases and the tap first. For an existing tag, follow the recovery rules below. Before creating a new tag, require a numerically higher version than both the latest stable release and the tap.
 2. Generate concise English release notes in `docs/releases/vMAJOR.MINOR.PATCH.md` from the actual changes since the previous stable tag. Explain user-visible behavior, defaults, breaking changes and migration steps where relevant. Review the notes for accuracy and sensitive information. Include them in the version commit. Follow the [publish checklist](../../../docs/releasing.md#publish) for the version edit and local tests. Run additional README checks relevant to the changes.
-3. Review the staged diff and scan for sensitive data. Use the authenticated account's GitHub noreply identity for author, committer and annotated tagger for the release commit and tag. Scope it to the commands, verify metadata before pushing and use English commit messages.
+3. Review the staged diff and scan for sensitive data. Keep the configured Git identity for commits and tags. Only rewrite existing commit identities if the user explicitly requests it. Verify metadata before pushing and use English commit messages.
 4. Push the authorized release commit to main. Confirm the intended SHA is on remote main. Create and push only the matching annotated tag. Track the tag run of `release.yml` by tag and SHA using `gh run list`, then `gh run watch RUN_ID --exit-status`. The main branch run cannot publish a release.
 
 ## Update Homebrew and verify
