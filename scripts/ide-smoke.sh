@@ -153,20 +153,19 @@ for edited in [before.replace("    // xcas:begin", "  // xcas:begin"),
     run("rollback", fail=True)
     assert launch.read_text() == edited and studio.exists()
 launch.write_text(before)
-(app / ".xcas.json").write_text('{"enabled":false}')
+(app / ".xcas.yaml").write_text("enabled: false\n")
 run("init", fail=True)
 run("rollback")
 assert not launch.exists() and not studio.exists()
 SETUP
 
-export XCAS_PASSTHROUGH=flutter
 cat > "$FLUTTER_ROOT/bin/flutter" <<'EOF'
 #!/bin/bash
 set -eu
-[[ "${FLUTTER_XCODE_COMPILATION_CACHE_ENABLE_CACHING-unset}" == "$EXPECTED" ]]
-[[ -z "${XCAS_PASSTHROUGH+x}" ]]
-[[ "$1" == run && "$2" == --machine && "$3" == --start-paused ]]
-[[ "$4" == -d && "$5" == "$DEVICE" && "$6" == '--dart-define=key=a b;$HOME' ]]
+[[ "${FLUTTER_XCODE_COMPILATION_CACHE_ENABLE_CACHING-unset}" == "$EXPECTED" ]] || exit 1
+[[ -z "${XCAS_PASSTHROUGH+x}" ]] || exit 1
+[[ "$1" == run && "$2" == --machine && "$3" == --start-paused ]] || exit 1
+[[ "$4" == -d && "$5" == "$DEVICE" && "$6" == '--dart-define=key=a b;$HOME' ]] || exit 1
 read -r line
 printf '%s\n' "$line"
 echo "app stderr" >&2
@@ -181,6 +180,10 @@ printf 'opaque-serial\tdevice\n'
 echo "probe stderr" >&2
 EOF
 chmod +x "$FLUTTER_ROOT/bin/flutter" "$ANDROID_HOME/platform-tools/adb"
+# Keep the mock's first launch outside the ADB probe timeout.
+"$ANDROID_HOME/platform-tools/adb" devices >/dev/null 2>&1
+
+export XCAS_PASSTHROUGH=flutter
 launch() {
   export DEVICE="$1" EXPECTED="$2"
   echo '{"id":1}' | "$tool" run --machine --start-paused -d "$1" '--dart-define=key=a b;$HOME' >out 2>err && exit 1 || test "$?" = 17
