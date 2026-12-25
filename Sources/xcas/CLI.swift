@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import XcasCore
 
-let cliVersion = "0.5.0"
+let cliVersion = "0.6.0"
 
 enum Operation: String {
   case exec, config, doctor, status, stats, env, flutter
