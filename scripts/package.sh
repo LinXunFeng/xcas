@@ -48,10 +48,14 @@ if [[ -n ${1:-} ]]; then
 fi
 
 # BoringSSL embeds source locations in diagnostics, even after stripping debug symbols.
-proxy=("${build[@]}" --package-path scripts/remote-smoke --scratch-path .build/release-proxy
+# Build each architecture separately so Xcode 26 can resolve the gRPC plugin.
+proxy=(swift build -c release -debug-info-format none --package-path scripts/remote-smoke --scratch-path .build/release-proxy
   --product xcas-proxy -Xcc "-ffile-prefix-map=$PWD/=./" -Xcxx "-ffile-prefix-map=$PWD/=./")
-"${proxy[@]}"
-strip -S -no_code_signature_warning -o "$out/xcas-proxy" "$("${proxy[@]}" --show-bin-path)/xcas-proxy"
+for arch in arm64 x86_64; do
+  "${proxy[@]}" --arch "$arch"
+  strip -S -no_code_signature_warning -o ".build/xcas-proxy-$arch" "$("${proxy[@]}" --arch "$arch" --show-bin-path)/xcas-proxy"
+done
+lipo -create .build/xcas-proxy-{arm64,x86_64} -output "$out/xcas-proxy"
 for arch in arm64 amd64; do
   build_server darwin "$arch" ".build/xcas-server-$arch"
   server="xcas-server-linux-$arch"
