@@ -3,24 +3,63 @@ set -eu
 
 install_xcas() (
   unset XCAS_PASSTHROUGH
-  [ "$(uname -s)" = Darwin ] || { echo "xcas requires macOS" >&2; exit 1; }
+  os=$(uname -s)
+  arch=$(uname -m)
+  case "$os/$arch" in
+    Darwin/arm64|Darwin/x86_64)
+      url='@URL@'
+      digest='@SHA256@'
+      ;;
+    Linux/x86_64|Linux/amd64)
+      url='@RELEASE_URL@/xcas-server-linux-amd64'
+      digest='@LINUX_AMD64_SHA256@'
+      ;;
+    Linux/aarch64|Linux/arm64)
+      url='@RELEASE_URL@/xcas-server-linux-arm64'
+      digest='@LINUX_ARM64_SHA256@'
+      ;;
+    *) echo "Unsupported platform: $os/$arch" >&2; exit 1 ;;
+  esac
+
+  case "${HOME-}" in
+    /*) ;;
+    *) echo "HOME must be an absolute path" >&2; exit 1 ;;
+  esac
   dir="$HOME/.local/bin"
   mkdir -p "$dir"
   tmp=$(mktemp -d "$dir/.xcas.XXXXXXXX")
   trap 'rm -rf "$tmp"' EXIT
   cd "$tmp"
-  curl -qfsSL --proto '=https' -o xcas.tar.gz \
-    '@URL@'
-  echo '@SHA256@  xcas.tar.gz' | shasum -a 256 -c -
-  tar -xzf xcas.tar.gz xcas
-  [ "$(./xcas --version)" = 'xcas @VERSION@' ]
-  if [ -d "$dir/xcas" ]; then
-    echo "Cannot replace a directory with xcas" >&2
-    exit 1
+  curl -qfsSL --proto '=https' -o download "$url"
+  if [ "$os" = Darwin ]; then
+    echo "$digest  download" | shasum -a 256 -c -
+    program=xcas
+    set -- xcas-server xcas-proxy xcas.init.gradle "$program"
+    tar -xzf download "$@"
+    [ "$(./xcas --version)" = 'xcas @VERSION@' ]
+    /usr/bin/xattr -w com.linxunfeng.xcas.installer @VERSION@ xcas
+  else
+    echo "$digest  download" | sha256sum -c -
+    program=xcas-server
+    set -- "$program"
+    chmod 755 download
+    mv download "$program"
   fi
-  /usr/bin/xattr -w com.linxunfeng.xcas.installer @VERSION@ xcas
-  mv -f xcas "$dir/xcas"
-  echo 'Installed xcas @VERSION@ in ~/.local/bin'
+
+  for file in "$@"; do
+    if [ -d "$dir/$file" ]; then
+      echo "Cannot replace a directory with $file" >&2
+      exit 1
+    fi
+  done
+  for file in "$@"; do
+    mv -f "$file" "$dir/$file"
+  done
+  echo "Installed $program @VERSION@ in ~/.local/bin"
+  case ":${PATH-}:" in
+    *":$dir:"*) ;;
+    *) echo "Add to PATH: export PATH=\"\$HOME/.local/bin:\$PATH\"" ;;
+  esac
 )
 
 install_xcas

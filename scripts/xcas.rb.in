@@ -8,10 +8,13 @@ class Xcas < Formula
   depends_on macos: :ventura
 
   def install
-    bin.install "xcas"
+    bin.install "xcas", "xcas-server", "xcas-proxy", "xcas.init.gradle"
   end
 
   test do
+    assert_predicate bin/"xcas-server", :executable?
+    assert_predicate bin/"xcas-proxy", :executable?
+    assert_predicate bin/"xcas.init.gradle", :file?
     assert_equal "xcas #{version}", shell_output("#{bin}/xcas --version").strip
   end
 end

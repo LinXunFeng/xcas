@@ -25,11 +25,9 @@ xcas 在同一台 Mac 上共享 Xcode 编译缓存，减少本地开发和 CI �
 
 ## 安装
 
-需要 macOS 13+ 和完整版 Xcode 26+。Xcode 27 起支持路径映射。无需第三方依赖。
+CLI 需要 macOS 13+。Apple 构建需要完整版 Xcode 26+，Xcode 27 起支持路径映射，远程代理需要 macOS 15+。Gradle 构建不需要 Xcode。
 
-Homebrew 和安装脚本使用同一个[发布包](https://github.com/LinXunFeng/xcas/releases/latest)，支持 Apple Silicon 和 Intel。两种方式都会校验 SHA-256。
-
-### Homebrew
+### Homebrew（macOS）
 
 ```sh
 brew install LinXunFeng/tap/xcas
@@ -37,51 +35,43 @@ brew install LinXunFeng/tap/xcas
 
 ### curl
 
-脚本将 xcas 安装到 `~/.local/bin`。请将该目录加入 PATH。
+macOS 安装完整工具链，[Linux](docs/usage/remote-zh.md#linux) 仅安装 `xcas-server`。
 
 ```sh
 curl -fsSL https://github.com/LinXunFeng/xcas/releases/latest/download/install.sh | sh
-export PATH="$HOME/.local/bin:$PATH"
 ```
 
-### 从源码构建
+<details class="orca-details">
+<summary>在 macOS 上从源码构建</summary>
+
+以下命令仅安装本地 CLI。构建服务端和代理请参阅[远程缓存指南](docs/usage/remote-zh.md)。
 
 ```sh
 swift build -c release
 mkdir -p "$HOME/.local/bin"
 install -m 755 .build/release/xcas "$HOME/.local/bin/"
 export PATH="$HOME/.local/bin:$PATH"
-```
-
-安装后检查版本和环境。
-
-```sh
 xcas --version
 xcas doctor
 ```
 
-### 升级
+</details>
+
+### 在 macOS 上升级
 
 ```sh
 xcas update --check
 xcas update
 ```
 
-第一条命令只显示当前版本和最新稳定版。第二条升级当前使用的 xcas。Homebrew 安装沿用原来的来源。自有源只刷新 `LinXunFeng/tap`。如果通过官方源 `homebrew/core` 安装，xcas 会向 Homebrew 查询匹配的版本，并保留版本锁定。两种方式均不执行全局 `brew update`。如果配方还在同步，请稍后重试。脚本安装会先校验压缩包的 SHA-256 和新程序的版本，再原子替换旧文件。
-
-旧版没有 `xcas update` 时，先按原安装方式升级一次。
-
-- 自有源执行 `brew upgrade LinXunFeng/tap/xcas`。
-- 已通过官方源安装的用户执行 `brew upgrade --formula homebrew/core/xcas`。
-- 脚本安装的用户重新执行 curl 安装命令。
-
-源码安装请自行重新构建。如果脚本安装标记丢失，确认要覆盖当前文件后再重新执行 curl 安装命令。
+`--check` 仅检查更新。旧版不支持 `xcas update` 时，按原安装方式升级。源码安装请重新构建。
 
 ## 使用
 
 - [使用指南](docs/usage/README-zh.md) · 常用命令和环境检查
 - [Xcode 和 xcodebuild](docs/usage/xcode-zh.md) · 本地编译、CI 归档
 - [Flutter 和 FVM](docs/usage/flutter-zh.md) · VS Code、Android Studio、终端和 CI 打包
+- [远程缓存](docs/usage/remote-zh.md) · 自托管 Gradle Build Cache 和 Xcode CAS，多个仓库共用一份工作区 `.xcas.yaml`
 - [命令行参考](docs/usage/cli-zh.md) · 项目配置、构建报告、缓存管理和基准测试
 - [发布流程](docs/releasing.md) · GitHub Actions、版本标签和 Homebrew
 
@@ -98,5 +88,7 @@ bash scripts/flutter-smoke.sh
 ```
 
 脚本默认使用 Debug 版本，也可用 `XCAS_BIN` 指定可执行文件的绝对路径。原生测试在 Xcode 27 下跨目录编译并运行 Swift/C 示例，同时验证并发构建。Flutter 测试需要提前准备好 SDK、离线依赖和 iOS 构建产物。脚本创建临时工程，验证模拟器构建与未签名归档，不上传。
+
+可选的本机共享测试使用 Xcode 27 和 Python 3。运行 `python3 scripts/remote-smoke/run.py` 会单独构建 Swift gRPC 代理，通过本机 Unix 套接字验证冷构建、跨目录复用和源码修改后的缓存失效。首次构建需要下载 Swift 依赖。代理只在内存中保存缓存，随测试结束退出。
 
 </details>

@@ -19,23 +19,58 @@ jobs:
         with:
           persist-credentials: false
       - run: swift test
-      - name: Build universal binary and installers
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: remote/server/go.mod
+          cache: false
+      - run: go -C remote/server test ./...
+      - name: Package macOS tools and Linux cache servers
         env:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: bash scripts/package.sh "$TAG"
       - run: bash scripts/release-smoke.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-servers
+          if-no-files-found: error
+          path: |
+            .build/dist/install.sh
+            .build/dist/xcas-server-linux-amd64
+            .build/dist/xcas-server-linux-amd64.sha256
+            .build/dist/xcas-server-linux-arm64
+            .build/dist/xcas-server-linux-arm64.sha256
       - uses: actions/upload-artifact@v4
         if: github.ref_type == 'tag'
         with:
           name: release
           path: |
             .build/dist/xcas-macos.tar.gz
-            .build/dist/install.sh
             .build/dist/xcas.rb
             .build/dist/release-notes.md
 
-  release:
+  test-linux:
     needs: build
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-servers
+          path: .build/dist
+      - name: Install and test the Linux cache server
+        run: bash scripts/release-smoke.sh "${{ matrix.arch }}"
+
+  release:
+    needs: [build, test-linux]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -44,13 +79,19 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: release
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-servers
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          sha256sum --check xcas-server-linux-{amd64,arm64}.sha256
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --title "$GITHUB_REF_NAME" --notes-file release-notes.md \
-            xcas-macos.tar.gz install.sh xcas.rb
+            xcas-macos.tar.gz install.sh xcas.rb \
+            xcas-server-linux-amd64 xcas-server-linux-amd64.sha256 \
+            xcas-server-linux-arm64 xcas-server-linux-arm64.sha256
           body=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
           if [[ "$body" != "$(cat release-notes.md)" ]]; then
             echo "Published release notes differ from the tagged version" >&2

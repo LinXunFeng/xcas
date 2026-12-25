@@ -46,20 +46,30 @@ final class UpdateTests: XCTestCase {
     XCTAssertEqual(process.terminationStatus, 0)
   }
 
+  private let helpers = ["xcas-server", "xcas-proxy", "xcas.init.gradle"]
+
+  private func shellRelease(version: String) throws -> (Release, Data, Data) {
+    let candidate = Data("#!/bin/sh\necho xcas \(version)\n".utf8)
+    try candidate.write(to: home.appendingPathComponent("xcas"))
+    let tar = home.appendingPathComponent("archive")
+    for name in helpers {
+      try Data(name.utf8).write(to: home.appendingPathComponent(name))
+    }
+    let args = ["-czf", tar.path, "-C", home.path, "xcas"]
+    try run("/usr/bin/tar", args + helpers)
+    let archive = try Data(contentsOf: tar)
+    let digest = SHA256.hash(data: archive).map { String(format: "%02x", $0) }.joined()
+    let asset = Release.Asset(name: "xcas-macos.tar.gz", digest: "sha256:" + digest)
+    return (Release(tagName: "v" + version, assets: [asset]), archive, candidate)
+  }
+
   func testShellUpdate() throws {
     let bin = home.appendingPathComponent(".local/bin")
     try files.createDirectory(at: bin, withIntermediateDirectories: true)
     let target = bin.appendingPathComponent("xcas")
     let old = Data("source build".utf8)
     try old.write(to: target)
-    let candidate = Data("#!/bin/sh\necho xcas 99.0.0\n".utf8)
-    try candidate.write(to: home.appendingPathComponent("xcas"))
-    let tar = home.appendingPathComponent("archive")
-    try run("/usr/bin/tar", ["-czf", tar.path, "-C", home.path, "xcas"])
-    let archive = try Data(contentsOf: tar)
-    let digest = SHA256.hash(data: archive).map { String(format: "%02x", $0) }.joined()
-    let asset = Release.Asset(name: "xcas-macos.tar.gz", digest: "sha256:" + digest)
-    let release = Release(tagName: "v99.0.0", assets: [asset])
+    let (release, archive, candidate) = try shellRelease(version: "99.0.0")
     XCTAssertThrowsError(
       try release.apply(checkOnly: false, binary: target, home: home) { _ in
         XCTFail("Unmarked source build")
@@ -68,10 +78,16 @@ final class UpdateTests: XCTestCase {
     try run("/usr/bin/xattr", ["-w", marker, cliVersion, target.path])
     XCTAssertThrowsError(
       try release.apply(checkOnly: false, binary: target, home: home) { _ in Data() })
-    let wrong = Release(tagName: "v99.0.1", assets: [asset])
+    let wrong = Release(tagName: "v99.0.1", assets: release.assets)
     XCTAssertThrowsError(
       try wrong.apply(checkOnly: false, binary: target, home: home) { _ in archive })
     XCTAssertEqual(try Data(contentsOf: target), old)
+    let blocked = bin.appendingPathComponent("xcas.init.gradle")
+    try files.createDirectory(at: blocked, withIntermediateDirectories: false)
+    XCTAssertThrowsError(
+      try release.apply(checkOnly: false, binary: target, home: home) { _ in archive })
+    XCTAssertFalse(files.fileExists(atPath: bin.appendingPathComponent("xcas-server").path))
+    try files.removeItem(at: blocked)
     try release.apply(checkOnly: false, binary: target, home: home) { url in
       XCTAssertEqual(
         url, "https://github.com/LinXunFeng/xcas/releases/download/v99.0.0/xcas-macos.tar.gz")
@@ -81,8 +97,31 @@ final class UpdateTests: XCTestCase {
     var value = [UInt8](repeating: 0, count: 6)
     XCTAssertEqual(getxattr(target.path, marker, &value, value.count, 0, 0), 6)
     XCTAssertEqual(String(decoding: value, as: UTF8.self), "99.0.0")
-    XCTAssertEqual(try files.contentsOfDirectory(atPath: bin.path), ["xcas"])
+    XCTAssertEqual(
+      try files.contentsOfDirectory(atPath: bin.path).sorted(), ["xcas"] + helpers.sorted())
+    for name in helpers {
+      let path = bin.appendingPathComponent(name)
+      XCTAssertEqual(try Data(contentsOf: path), Data(name.utf8))
+      XCTAssertEqual(files.isExecutableFile(atPath: path.path), name != "xcas.init.gradle")
+    }
     XCTAssertTrue(files.isExecutableFile(atPath: target.path))
+  }
+
+  func testRepairOldInstallerAtCurrentVersion() throws {
+    let bin = home.appendingPathComponent(".local/bin")
+    try files.createDirectory(at: bin, withIntermediateDirectories: true)
+    let target = bin.appendingPathComponent("xcas")
+    try Data("old".utf8).write(to: target)
+    try run("/usr/bin/xattr", ["-w", marker, cliVersion, target.path])
+    let (release, archive, _) = try shellRelease(version: cliVersion)
+    try release.apply(checkOnly: false, binary: target, home: home) { _ in archive }
+    for name in helpers {
+      XCTAssertEqual(try Data(contentsOf: bin.appendingPathComponent(name)), Data(name.utf8))
+    }
+    try release.apply(checkOnly: false, binary: target, home: home) { _ in
+      XCTFail("All helpers are already present")
+      return archive
+    }
   }
 
   private func makeBrew() throws -> (binary: URL, receipt: URL, tap: URL) {

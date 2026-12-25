@@ -81,6 +81,8 @@ struct Release: Decodable {
     }
   }
 
+  private static let helpers = ["xcas-server", "xcas-proxy", "xcas.init.gradle"]
+
   private func installShell(at target: URL, fetch: (String) throws -> Data) throws {
     let original = try FileHandle(forReadingFrom: target)
     defer { try? original.close() }
@@ -103,14 +105,32 @@ struct Release: Decodable {
     let tar = staging.appendingPathComponent("archive")
     try archive.write(to: tar)
     let candidate = staging.appendingPathComponent("xcas")
-    // Stream just the binary so archive entries cannot create links or write other paths.
-    try output("/usr/bin/tar", ["-xOzf", tar.path, "xcas"]).write(to: candidate)
-    try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: candidate.path)
+    // Stream only known files so archive entries cannot create links or write other paths.
+    // Install the CLI last so an interrupted upgrade can be retried with the old version.
+    let names = Self.helpers + ["xcas"]
+    let bin = target.deletingLastPathComponent()
+    for name in names {
+      let file = staging.appendingPathComponent(name)
+      let data = try output("/usr/bin/tar", ["-xOzf", tar.path, name])
+      guard !data.isEmpty else { throw invalidRelease }
+      var directory: ObjCBool = false
+      if files.fileExists(atPath: bin.appendingPathComponent(name).path, isDirectory: &directory),
+        directory.boolValue
+      {
+        throw POSIXError(.EISDIR)
+      }
+      try data.write(to: file)
+      let mode = name == "xcas.init.gradle" ? 0o644 : 0o755
+      try files.setAttributes([.posixPermissions: mode], ofItemAtPath: file.path)
+    }
     try checkVersion(candidate)
     _ = try output("/usr/bin/xattr", ["-w", marker, version, candidate.path])
     guard marked() else { throw unmanaged }
-    guard rename(candidate.path, target.path) == 0 else {
-      throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    for name in names {
+      let source = staging.appendingPathComponent(name)
+      guard rename(source.path, bin.appendingPathComponent(name).path) == 0 else {
+        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+      }
     }
   }
 
@@ -218,10 +238,20 @@ struct Release: Decodable {
       Language.current.text(
         "Installed: \(cliVersion)  Latest: \(version)",
         "当前版本：\(cliVersion)  最新版本：\(version)"))
-    guard newer, !checkOnly else { return }
-    guard let binary = binary?.resolvingSymlinksInPath() else { throw unmanaged }
+    guard !checkOnly, newer || version == cliVersion else { return }
+    let binary = binary?.resolvingSymlinksInPath()
     let bin = home.appendingPathComponent(".local/bin").resolvingSymlinksInPath()
-    if binary.path == bin.appendingPathComponent("xcas").path {
+    let shell = binary?.path == bin.appendingPathComponent("xcas").path
+    // Older curl installers extracted only xcas, even from a multi-file release.
+    if !newer {
+      guard shell else { return }
+      let missing = Self.helpers.contains {
+        !files.fileExists(atPath: bin.appendingPathComponent($0).path)
+      }
+      guard missing else { return }
+    }
+    guard let binary else { throw unmanaged }
+    if shell {
       try installShell(at: binary, fetch: fetch)
     } else {
       try upgradeBrew(for: binary, refresh: refresh)
